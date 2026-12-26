@@ -7,13 +7,17 @@ import { reactive, ref, watch } from "vue"
 import { cn } from "@/lib/utils"
 import { provideCommandContext } from "."
 
-const props = withDefaults(defineProps<ListboxRootProps & { class?: HTMLAttributes["class"] }>(), {
+const props = withDefaults(defineProps<ListboxRootProps & {
+  class?: HTMLAttributes["class"]
+  shouldFilter?: boolean
+}>(), {
   modelValue: "",
+  shouldFilter: true,
 })
 
 const emits = defineEmits<ListboxRootEmits>()
 
-const delegatedProps = reactiveOmit(props, "class")
+const delegatedProps = reactiveOmit(props, "class", "shouldFilter")
 
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
@@ -34,14 +38,16 @@ const filterState = reactive({
 })
 
 function filterItems() {
-  if (!filterState.search) {
+  if (!props.shouldFilter || !filterState.search) {
     filterState.filtered.count = allItems.value.size
-    // Do nothing, each item will know to show itself because search is empty
+    filterState.filtered.items = new Map()
+    filterState.filtered.groups = new Set(allGroups.value.keys())
     return
   }
 
-  // Reset the groups
+  // Reset the groups and items
   filterState.filtered.groups = new Set()
+  filterState.filtered.items = new Map()
   let itemCount = 0
 
   // Check which items should be included
@@ -65,9 +71,9 @@ function filterItems() {
   filterState.filtered.count = itemCount
 }
 
-watch(() => filterState.search, () => {
+watch([() => filterState.search, () => props.shouldFilter, allItems], () => {
   filterItems()
-})
+}, { deep: true })
 
 provideCommandContext({
   allItems,
