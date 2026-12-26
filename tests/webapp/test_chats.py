@@ -605,9 +605,7 @@ class TestPrivateChatTitle:
         await create_chat(session, peer.id, chat_type="private")
 
         body = (
-            await client.get(
-                f"/api/chats/{peer.id}", headers=auth_headers(user.id)
-            )
+            await client.get(f"/api/chats/{peer.id}", headers=auth_headers(user.id))
         ).json()
 
         assert body["title"] == "anna_dev"
@@ -636,9 +634,7 @@ class TestPrivateChatTitle:
     async def test_user_detail_chats_uses_private_title(
         self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
     ) -> None:
-        peer = await create_chat_user(
-            session, "olga@example.com", first_name="Ольга"
-        )
+        peer = await create_chat_user(session, "olga@example.com", first_name="Ольга")
         chat = await create_chat(session, peer.id, chat_type="private")
         session.add(ChatMembership(chat_id=chat.id, user_id=peer.id))
         await session.commit()
@@ -649,6 +645,4 @@ class TestPrivateChatTitle:
             )
         ).json()
 
-        assert body["chats"] == [
-            {"id": peer.id, "type": "private", "title": "Ольга"}
-        ]
+        assert body["chats"] == [{"id": peer.id, "type": "private", "title": "Ольга"}]
