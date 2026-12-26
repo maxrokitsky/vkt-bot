@@ -49,6 +49,7 @@ import { formatRelative } from '@/lib/format'
 
 const queryClient = useQueryClient()
 const { copy, copied } = useClipboard({ legacy: true })
+const copiedWebhookId = ref<string | null>(null)
 
 /** `null` — закрыто, объект без id — создание, с id — редактирование. */
 const editing = ref<Partial<WebhookResponse> | null>(null)
@@ -74,6 +75,11 @@ function chatTitle(chatId: string) {
 
 function webhookUrl(id: string) {
   return `${API_BASE_URL}/webhooks/${id}`
+}
+
+function copyWebhookUrl(id: string) {
+  copiedWebhookId.value = id
+  copy(webhookUrl(id))
 }
 
 function invalidate() {
@@ -200,9 +206,9 @@ function toggleActive(webhook: WebhookResponse) {
               <button
                 type="button"
                 class="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-foreground"
-                @click="copy(webhookUrl(webhook.id))"
+                @click="copyWebhookUrl(webhook.id)"
               >
-                <Check v-if="copied" class="size-3" />
+                <Check v-if="copied && copiedWebhookId === webhook.id" class="size-3" />
                 <Link2 v-else class="size-3" />
                 /webhooks/{{ webhook.id }}
               </button>
@@ -217,7 +223,7 @@ function toggleActive(webhook: WebhookResponse) {
             </TableCell>
             <TableCell class="text-right">
               <RowActions>
-                <DropdownMenuItem @click="copy(webhookUrl(webhook.id))">
+                <DropdownMenuItem @click="copyWebhookUrl(webhook.id)">
                   <Copy />
                   Скопировать адрес
                 </DropdownMenuItem>

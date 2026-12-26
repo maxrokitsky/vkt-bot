@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useClipboard } from '@vueuse/core'
 import { Check, Copy, TriangleAlert } from 'lucide-vue-next'
 import type { WebhookResponse } from '@/client'
@@ -26,6 +26,12 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>()
 
 const { copy, copied } = useClipboard({ legacy: true })
+const copiedTarget = ref<'key' | 'snippet' | null>(null)
+
+function copyValue(target: 'key' | 'snippet', value: string) {
+  copiedTarget.value = target
+  copy(value)
+}
 
 const snippet = computed(
   () => `curl -X POST ${props.url} \\
@@ -52,8 +58,13 @@ const snippet = computed(
           >
             {{ issued?.apiKey }}
           </code>
-          <Button variant="outline" size="icon" aria-label="Скопировать ключ" @click="copy(issued?.apiKey ?? '')">
-            <Check v-if="copied" class="size-4" />
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Скопировать ключ"
+            @click="copyValue('key', issued?.apiKey ?? '')"
+          >
+            <Check v-if="copied && copiedTarget === 'key'" class="size-4" />
             <Copy v-else class="size-4" />
           </Button>
         </div>
@@ -70,8 +81,9 @@ const snippet = computed(
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <p class="text-sm font-medium">Как вызвать</p>
-            <Button variant="ghost" size="sm" @click="copy(snippet)">
-              <Copy class="size-3.5" />
+            <Button variant="ghost" size="sm" @click="copyValue('snippet', snippet)">
+              <Check v-if="copied && copiedTarget === 'snippet'" class="size-3.5" />
+              <Copy v-else class="size-3.5" />
               Скопировать
             </Button>
           </div>
