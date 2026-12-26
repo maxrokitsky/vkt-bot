@@ -44,7 +44,9 @@ def upgrade() -> None:
     )
     op.create_index("ix_api_logs_ts", "api_logs", ["ts"], unique=False)
     op.create_index("ix_api_logs_path", "api_logs", ["path"], unique=False)
-    op.create_index("ix_api_logs_status_code", "api_logs", ["status_code"], unique=False)
+    op.create_index(
+        "ix_api_logs_status_code", "api_logs", ["status_code"], unique=False
+    )
     op.create_index("ix_api_logs_ok", "api_logs", ["ok"], unique=False)
     op.create_index("ix_api_logs_trace_id", "api_logs", ["trace_id"], unique=False)
     op.create_index("ix_api_logs_path_ts", "api_logs", ["path", "ts"], unique=False)

@@ -188,3 +188,61 @@ class TestApiLogSink:
         assert entry["request_params"]["filename"] == "doc.pdf"
         assert entry["request_params"]["file_size"] == len(b"binary-content")
         assert "token" not in entry["request_params"]
+
+    async def test_masks_token_in_exception_error(
+        self, vkteams: VKTeams, mock_api: aioresponses
+    ) -> None:
+        recorded: list[dict[str, Any]] = []
+
+        async def sink(entry: dict[str, Any]) -> None:
+            recorded.append(entry)
+
+        vkteams.api_log_sink = sink
+        mock_api.get(
+            url_for("/self/get"),
+            exception=aiohttp.ClientConnectionError(
+                f"Cannot connect to https://myteam.mail.ru/bot/v1/self/get?token={vkteams.token}&x=1"
+            ),
+        )
+
+        with pytest.raises(aiohttp.ClientConnectionError):
+            await vkteams.get_self()
+
+        assert len(recorded) == 1
+        assert vkteams.token not in recorded[0]["error"]
+        assert "token=***" in recorded[0]["error"]
+
+    async def test_logs_events_poll_when_events_key_is_missing(
+        self, vkteams: VKTeams, mock_api: aioresponses
+    ) -> None:
+        recorded: list[dict[str, Any]] = []
+
+        async def sink(entry: dict[str, Any]) -> None:
+            recorded.append(entry)
+
+        vkteams.api_log_sink = sink
+        mock_api.get(url_for("/events/get"), payload={"ok": True})
+
+        with pytest.raises(Exception):
+            await vkteams.get_events(last_event_id=10, poll_time=20)
+
+        assert len(recorded) == 1
+        assert recorded[0]["response_body"] == {"ok": True}
+
+    async def test_preserves_json_null_response_body(
+        self, vkteams: VKTeams, mock_api: aioresponses
+    ) -> None:
+        recorded: list[dict[str, Any]] = []
+
+        async def sink(entry: dict[str, Any]) -> None:
+            recorded.append(entry)
+
+        vkteams.api_log_sink = sink
+        mock_api.get(url_for("/self/get"), body="null")
+
+        with pytest.raises(Exception):
+            await vkteams.get_self()
+
+        assert len(recorded) == 1
+        assert recorded[0]["response_body"] == {"value": None}
+        assert recorded[0]["response_text"] is None

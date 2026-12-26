@@ -93,9 +93,7 @@ async def purge_once() -> None:
         async with async_session() as session:
             removed = await purge_old_api_logs(session, api_days)
         if removed:
-            logger.info(
-                "api_logs.purged", removed=removed, older_than_days=api_days
-            )
+            logger.info("api_logs.purged", removed=removed, older_than_days=api_days)
     except Exception:
         logger.exception("api_logs.purge_failed")
 

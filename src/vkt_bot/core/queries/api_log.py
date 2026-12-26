@@ -1,5 +1,6 @@
 """Фильтры для журнала запросов к VK Teams API."""
 
+import json
 from typing import Any
 
 import sqlalchemy as sa
@@ -47,16 +48,28 @@ class SearchApiLogs(ApiLogQuery):
 
     def apply(self, statement: Statement) -> Statement:
         pattern = f"%{self.search_query}%"
-        return statement.where(
-            sa.or_(
-                ApiLog.path.ilike(pattern),
-                ApiLog.error.ilike(pattern),
-                ApiLog.trace_id.ilike(pattern),
-                sa.cast(ApiLog.request_params, sa.Text).ilike(pattern),
-                sa.cast(ApiLog.response_body, sa.Text).ilike(pattern),
-                ApiLog.response_text.ilike(pattern),
+        # ``sa.JSON`` по умолчанию сохраняет не-ASCII символы как ``\uXXXX``,
+        # поэтому ищем и по исходной строке, и по её JSON-экранированной форме.
+        escaped = json.dumps(self.search_query, ensure_ascii=True)[1:-1]
+        escaped_pattern = f"%{escaped}%"
+        req_text = sa.cast(ApiLog.request_params, sa.Text)
+        resp_text = sa.cast(ApiLog.response_body, sa.Text)
+        conditions = [
+            ApiLog.path.ilike(pattern),
+            ApiLog.error.ilike(pattern),
+            ApiLog.trace_id.ilike(pattern),
+            req_text.ilike(pattern),
+            resp_text.ilike(pattern),
+            ApiLog.response_text.ilike(pattern),
+        ]
+        if escaped != self.search_query:
+            conditions.extend(
+                [
+                    req_text.ilike(escaped_pattern),
+                    resp_text.ilike(escaped_pattern),
+                ]
             )
-        )
+        return statement.where(sa.or_(*conditions))
 
 
 class OrderByTs(ApiLogQuery):

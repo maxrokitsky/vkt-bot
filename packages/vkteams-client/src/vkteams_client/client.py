@@ -1,5 +1,7 @@
+import asyncio
 from contextlib import asynccontextmanager
 import json
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Literal
@@ -35,6 +37,10 @@ async def log_response(response: aiohttp.ClientResponse) -> dict[str, Any]:
         "body": await response.json(),
         "method": response.method,
     }
+
+
+_TOKEN_QUERY_RE = re.compile(r"(token=)[^&\s\"']+", re.IGNORECASE)
+_API_LOG_SINK_TIMEOUT = 2.0
 
 
 def _query_bool(value: bool) -> str:  # noqa: FBT001
@@ -115,15 +121,23 @@ class VKTeams:
         except Exception:
             logger.exception("message_sink.failed", chat_id=chat_id)
 
+    def _mask_error(self, exc: Exception) -> str:
+        """Скрыть токен бота в тексте исключения (aiohttp часто включает URL)."""
+        text = f"{type(exc).__name__}: {exc}"
+        if self.token:
+            text = text.replace(self.token, "***")
+        return _TOKEN_QUERY_RE.sub(r"\1***", text)
+
     async def record_api_call(self, entry: dict[str, Any]) -> None:
         """Передать запись о вызове API в ``api_log_sink``.
 
-        Сбой записи лога не должен ломать работу бота.
+        Сбой или зависание записи лога не должны ломать или тормозить работу бота.
         """
         if self.api_log_sink is None:
             return
         try:
-            await self.api_log_sink(entry)
+            async with asyncio.timeout(_API_LOG_SINK_TIMEOUT):
+                await self.api_log_sink(entry)
         except Exception:
             logger.exception("api_log_sink.failed", path=entry.get("path"))
 
@@ -142,9 +156,11 @@ class VKTeams:
             return
 
         parsed: Any = None
+        parsed_ok = False
         response_text: str | None = None
         try:
             parsed = json.loads(response_body)
+            parsed_ok = True
         except ValueError:
             response_text = response_body
 
@@ -162,7 +178,7 @@ class VKTeams:
             and status_code == 200
             and ok
             and parsed_dict is not None
-            and not parsed_dict.get("events")
+            and parsed_dict.get("events") == []
         ):
             return
 
@@ -172,6 +188,13 @@ class VKTeams:
             if desc:
                 error = str(desc)
 
+        if parsed_dict is not None:
+            stored_body: dict[str, Any] | None = parsed_dict
+        elif parsed_ok:
+            stored_body = {"value": parsed}
+        else:
+            stored_body = None
+
         await self.record_api_call(
             {
                 "method": method,
@@ -180,9 +203,7 @@ class VKTeams:
                 "ok": ok,
                 "duration_ms": duration_ms,
                 "request_params": request_params,
-                "response_body": parsed_dict
-                if parsed_dict is not None
-                else ({"value": parsed} if parsed is not None else None),
+                "response_body": stored_body,
                 "response_text": response_text,
                 "error": error,
             }
@@ -229,7 +250,7 @@ class VKTeams:
                     "request_params": req_params,
                     "response_body": None,
                     "response_text": None,
-                    "error": f"{type(exc).__name__}: {exc}",
+                    "error": self._mask_error(exc),
                 }
             )
             raise
@@ -249,7 +270,7 @@ class VKTeams:
                         "request_params": req_params,
                         "response_body": None,
                         "response_text": None,
-                        "error": f"{type(exc).__name__}: {exc}",
+                        "error": self._mask_error(exc),
                     }
                 )
                 raise

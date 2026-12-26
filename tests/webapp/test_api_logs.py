@@ -86,9 +86,7 @@ class TestApiLogsAccess:
     async def test_regular_user_forbidden(
         self, client: httpx.AsyncClient, user: ChatUser
     ) -> None:
-        response = await client.get(
-            "/api/api-logs", headers=auth_headers(user.id)
-        )
+        response = await client.get("/api/api-logs", headers=auth_headers(user.id))
         assert response.status_code == 403
 
         paths_resp = await client.get(
@@ -96,9 +94,7 @@ class TestApiLogsAccess:
         )
         assert paths_resp.status_code == 403
 
-        del_resp = await client.delete(
-            "/api/api-logs", headers=auth_headers(user.id)
-        )
+        del_resp = await client.delete("/api/api-logs", headers=auth_headers(user.id))
         assert del_resp.status_code == 403
 
 
@@ -162,9 +158,7 @@ class TestApiLogsEndpoints:
             "/threads/subscribers/get",
         ]
 
-        one = await client.get(
-            f"/api/api-logs/{seeded_logs[0].id}", headers=headers
-        )
+        one = await client.get(f"/api/api-logs/{seeded_logs[0].id}", headers=headers)
         assert one.status_code == 200
         assert one.json()["path"] == "/messages/sendText"
 
@@ -185,6 +179,40 @@ class TestApiLogsEndpoints:
 
         after = await client.get("/api/api-logs", headers=headers)
         assert after.json()["total"] == 0
+
+    async def test_rejects_invalid_pagination_size(
+        self,
+        client: httpx.AsyncClient,
+        superuser: ChatUser,
+    ) -> None:
+        headers = auth_headers(superuser.id)
+        resp = await client.get("/api/api-logs", params={"size": 0}, headers=headers)
+        assert resp.status_code == 422
+
+    async def test_search_matches_cyrillic_in_json(
+        self,
+        client: httpx.AsyncClient,
+        superuser: ChatUser,
+        session: AsyncSession,
+    ) -> None:
+        session.add(
+            make_log(
+                request_params={"text": "Привет команда"},
+                response_body={"ok": True, "note": "Успешно"},
+            )
+        )
+        await session.commit()
+        headers = auth_headers(superuser.id)
+
+        resp_req = await client.get(
+            "/api/api-logs", params={"search_query": "Привет"}, headers=headers
+        )
+        assert resp_req.json()["total"] == 1
+
+        resp_body = await client.get(
+            "/api/api-logs", params={"search_query": "Успешно"}, headers=headers
+        )
+        assert resp_body.json()["total"] == 1
 
 
 class TestApiLogsRetention:

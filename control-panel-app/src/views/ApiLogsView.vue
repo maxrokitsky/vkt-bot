@@ -86,6 +86,7 @@ const clearMutation = useMutation({
     toast.success(`Журнал очищен (удалено записей: ${res.deleted})`)
     selected.value = null
     clearDialogOpen.value = false
+    page.value = 1
     queryClient.invalidateQueries({ queryKey: listApiLogsApiApiLogsGetQueryKey() })
     queryClient.invalidateQueries({ queryKey: listApiLogPathsApiApiLogsPathsGetQueryKey() })
   },
@@ -173,7 +174,7 @@ async function copyJson(kind: 'request' | 'response', content: string) {
           variant="outline"
           size="sm"
           class="text-destructive hover:text-destructive"
-          :disabled="!data?.total"
+          :disabled="clearMutation.isPending.value"
           @click="clearDialogOpen = true"
         >
           <Trash2 class="size-4" />
@@ -268,8 +269,11 @@ async function copyJson(kind: 'request' | 'response', content: string) {
           <TableRow
             v-for="entry in data?.items ?? []"
             :key="entry.id"
-            class="cursor-pointer"
+            tabindex="0"
+            class="cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             @click="selected = entry"
+            @keydown.enter="selected = entry"
+            @keydown.space.prevent="selected = entry"
           >
             <TableCell class="whitespace-nowrap text-muted-foreground">
               <Tooltip :delay-duration="400">

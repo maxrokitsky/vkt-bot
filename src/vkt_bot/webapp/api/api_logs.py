@@ -2,7 +2,7 @@
 
 import math
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query as QueryParam, status
 
 from vkt_bot.core.api_logs import clear_api_logs
 from vkt_bot.core.queries.api_log import (
@@ -52,8 +52,8 @@ async def list_api_log_paths(
 async def list_api_logs(
     session: SessionDep,
     _: CurrentAdminUser,
-    page: int = 1,
-    size: int = 25,
+    page: int = QueryParam(default=1, ge=1),
+    size: int = QueryParam(default=25, ge=1, le=200),
     filters: ApiLogFilters = Depends(),
 ) -> PaginatedApiLogsResponse:
     """Постраничный список запросов к VK Teams API."""
