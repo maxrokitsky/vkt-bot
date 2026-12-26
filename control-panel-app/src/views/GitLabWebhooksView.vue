@@ -57,6 +57,7 @@ import { formatRelative } from '@/lib/format'
 
 const queryClient = useQueryClient()
 const { copy, copied } = useClipboard({ legacy: true })
+const copiedWebhookId = ref<string | null>(null)
 const { page, pageSize, searchInput, search } = useListQuery()
 
 const creating = ref(false)
@@ -94,6 +95,11 @@ function triggerUrl(id: string) {
   return `${API_BASE_URL}/gl/webhooks/${id}/trigger`
 }
 
+function copyTriggerUrl(id: string) {
+  copiedWebhookId.value = id
+  copy(triggerUrl(id))
+}
+
 function invalidate() {
   queryClient.invalidateQueries({ queryKey: listWebhooksGlWebhooksGetQueryKey() })
 }
@@ -104,7 +110,7 @@ const createWebhook = useMutation({
     invalidate()
     creating.value = false
     form.value = { name: '', secret: '', chatId: '' }
-    copy(triggerUrl(created.id))
+    copyTriggerUrl(created.id)
     toast.success('Вебхук создан, адрес скопирован', {
       description: 'Вставьте его в настройки проекта GitLab.',
     })
@@ -194,9 +200,9 @@ function openRename(webhook: GlWebhookRead) {
                 <button
                   type="button"
                   class="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-foreground"
-                  @click="copy(triggerUrl(webhook.id))"
+                  @click="copyTriggerUrl(webhook.id)"
                 >
-                  <Check v-if="copied" class="size-3" />
+                  <Check v-if="copied && copiedWebhookId === webhook.id" class="size-3" />
                   <Link2 v-else class="size-3" />
                   /gl/webhooks/{{ webhook.id }}/trigger
                 </button>
@@ -207,7 +213,7 @@ function openRename(webhook: GlWebhookRead) {
               </TableCell>
               <TableCell class="text-right">
                 <RowActions>
-                  <DropdownMenuItem @click="copy(triggerUrl(webhook.id))">
+                  <DropdownMenuItem @click="copyTriggerUrl(webhook.id)">
                     <Copy />
                     Скопировать адрес
                   </DropdownMenuItem>

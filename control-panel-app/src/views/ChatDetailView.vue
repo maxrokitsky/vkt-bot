@@ -40,6 +40,7 @@ const chatId = computed(() => route.params.id as string)
 const isAdmin = computed(() => authStore.isAdmin)
 
 const { copy, copied } = useClipboard({ legacy: true })
+const copiedWebhookId = ref<string | null>(null)
 const chatToMessage = ref<ChatResponse | null>(null)
 const { page, pageSize, searchInput, search } = useListQuery()
 
@@ -93,6 +94,11 @@ const membersDescription = computed(() => {
 
 function webhookUrl(id: string) {
   return `${API_BASE_URL}/webhooks/${id}`
+}
+
+function copyWebhookUrl(id: string) {
+  copiedWebhookId.value = id
+  copy(webhookUrl(id))
 }
 </script>
 
@@ -279,9 +285,9 @@ function webhookUrl(id: string) {
               <button
                 type="button"
                 class="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground hover:text-foreground"
-                @click="copy(webhookUrl(webhook.id))"
+                @click="copyWebhookUrl(webhook.id)"
               >
-                <Check v-if="copied" class="size-3" />
+                <Check v-if="copied && copiedWebhookId === webhook.id" class="size-3" />
                 <Link2 v-else class="size-3" />
                 /webhooks/{{ webhook.id }}
               </button>
