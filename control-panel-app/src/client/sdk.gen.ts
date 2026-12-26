@@ -18,6 +18,8 @@ import type {
   CreateWebhookGlWebhooksPostData,
   CreateWebhookGlWebhooksPostErrors,
   CreateWebhookGlWebhooksPostResponses,
+  DeleteApiLogsApiApiLogsDeleteData,
+  DeleteApiLogsApiApiLogsDeleteResponses,
   DeleteRoleApiRolesRoleIdDeleteData,
   DeleteRoleApiRolesRoleIdDeleteErrors,
   DeleteRoleApiRolesRoleIdDeleteResponses,
@@ -27,6 +29,9 @@ import type {
   DeleteWebhookGlWebhooksWebhookIdDeleteData,
   DeleteWebhookGlWebhooksWebhookIdDeleteErrors,
   DeleteWebhookGlWebhooksWebhookIdDeleteResponses,
+  GetApiLogApiApiLogsLogIdGetData,
+  GetApiLogApiApiLogsLogIdGetErrors,
+  GetApiLogApiApiLogsLogIdGetResponses,
   GetBotSettingApiBotSettingsKeyGetData,
   GetBotSettingApiBotSettingsKeyGetErrors,
   GetBotSettingApiBotSettingsKeyGetResponses,
@@ -66,6 +71,11 @@ import type {
   HandleWebhookWebhooksWebhookIdPostResponses,
   HealthHealthGetData,
   HealthHealthGetResponses,
+  ListApiLogPathsApiApiLogsPathsGetData,
+  ListApiLogPathsApiApiLogsPathsGetResponses,
+  ListApiLogsApiApiLogsGetData,
+  ListApiLogsApiApiLogsGetErrors,
+  ListApiLogsApiApiLogsGetResponses,
   ListBotSettingsApiBotSettingsGetData,
   ListBotSettingsApiBotSettingsGetResponses,
   ListChatEventsApiChatsChatIdEventsGetData,
@@ -633,6 +643,76 @@ export const getEventApiEventsEventIdGet = <ThrowOnError extends boolean = false
   >({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/events/{event_id}',
+    ...options,
+  })
+
+/**
+ * List Api Log Paths
+ *
+ * Список уникальных путей API, встречающихся в журнале.
+ */
+export const listApiLogPathsApiApiLogsPathsGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListApiLogPathsApiApiLogsPathsGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    ListApiLogPathsApiApiLogsPathsGetResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/api-logs/paths',
+    ...options,
+  })
+
+/**
+ * Delete Api Logs
+ *
+ * Очистить журнал запросов к VK Teams API.
+ */
+export const deleteApiLogsApiApiLogsDelete = <ThrowOnError extends boolean = false>(
+  options?: Options<DeleteApiLogsApiApiLogsDeleteData, ThrowOnError>,
+) =>
+  (options?.client ?? client).delete<DeleteApiLogsApiApiLogsDeleteResponses, unknown, ThrowOnError>(
+    {
+      security: [{ scheme: 'bearer', type: 'http' }],
+      url: '/api/api-logs',
+      ...options,
+    },
+  )
+
+/**
+ * List Api Logs
+ *
+ * Постраничный список запросов к VK Teams API.
+ */
+export const listApiLogsApiApiLogsGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListApiLogsApiApiLogsGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    ListApiLogsApiApiLogsGetResponses,
+    ListApiLogsApiApiLogsGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/api-logs',
+    ...options,
+  })
+
+/**
+ * Get Api Log
+ *
+ * Одна запись журнала.
+ */
+export const getApiLogApiApiLogsLogIdGet = <ThrowOnError extends boolean = false>(
+  options: Options<GetApiLogApiApiLogsLogIdGetData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetApiLogApiApiLogsLogIdGetResponses,
+    GetApiLogApiApiLogsLogIdGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/api-logs/{log_id}',
     ...options,
   })
 

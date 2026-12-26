@@ -15,9 +15,11 @@ import {
   createRoleApiRolesPost,
   createWebhookApiWebhooksPost,
   createWebhookGlWebhooksPost,
+  deleteApiLogsApiApiLogsDelete,
   deleteRoleApiRolesRoleIdDelete,
   deleteWebhookApiWebhooksWebhookIdDelete,
   deleteWebhookGlWebhooksWebhookIdDelete,
+  getApiLogApiApiLogsLogIdGet,
   getBotSettingApiBotSettingsKeyGet,
   getChatApiChatsChatIdGet,
   getChatUserApiChatUsersUserIdGet,
@@ -32,6 +34,8 @@ import {
   getWebhookGlWebhooksWebhookIdGet,
   handleWebhookWebhooksWebhookIdPost,
   healthHealthGet,
+  listApiLogPathsApiApiLogsPathsGet,
+  listApiLogsApiApiLogsGet,
   listBotSettingsApiBotSettingsGet,
   listChatEventsApiChatsChatIdEventsGet,
   listChatsApiChatsGet,
@@ -73,6 +77,8 @@ import type {
   CreateWebhookGlWebhooksPostData,
   CreateWebhookGlWebhooksPostError,
   CreateWebhookGlWebhooksPostResponse,
+  DeleteApiLogsApiApiLogsDeleteData,
+  DeleteApiLogsApiApiLogsDeleteResponse,
   DeleteRoleApiRolesRoleIdDeleteData,
   DeleteRoleApiRolesRoleIdDeleteError,
   DeleteRoleApiRolesRoleIdDeleteResponse,
@@ -82,6 +88,9 @@ import type {
   DeleteWebhookGlWebhooksWebhookIdDeleteData,
   DeleteWebhookGlWebhooksWebhookIdDeleteError,
   DeleteWebhookGlWebhooksWebhookIdDeleteResponse,
+  GetApiLogApiApiLogsLogIdGetData,
+  GetApiLogApiApiLogsLogIdGetError,
+  GetApiLogApiApiLogsLogIdGetResponse,
   GetBotSettingApiBotSettingsKeyGetData,
   GetBotSettingApiBotSettingsKeyGetError,
   GetBotSettingApiBotSettingsKeyGetResponse,
@@ -120,6 +129,11 @@ import type {
   HandleWebhookWebhooksWebhookIdPostError,
   HandleWebhookWebhooksWebhookIdPostResponse,
   HealthHealthGetData,
+  ListApiLogPathsApiApiLogsPathsGetData,
+  ListApiLogPathsApiApiLogsPathsGetResponse,
+  ListApiLogsApiApiLogsGetData,
+  ListApiLogsApiApiLogsGetError,
+  ListApiLogsApiApiLogsGetResponse,
   ListBotSettingsApiBotSettingsGetData,
   ListBotSettingsApiBotSettingsGetResponse,
   ListChatEventsApiChatsChatIdEventsGetData,
@@ -1249,6 +1263,174 @@ export const getEventApiEventsEventIdGetOptions = (
       return data
     },
     queryKey: getEventApiEventsEventIdGetQueryKey(options),
+  })
+
+export const listApiLogPathsApiApiLogsPathsGetQueryKey = (
+  options?: Options<ListApiLogPathsApiApiLogsPathsGetData>,
+) => createQueryKey('listApiLogPathsApiApiLogsPathsGet', options)
+
+/**
+ * List Api Log Paths
+ *
+ * Список уникальных путей API, встречающихся в журнале.
+ */
+export const listApiLogPathsApiApiLogsPathsGetOptions = (
+  options?: Options<ListApiLogPathsApiApiLogsPathsGetData>,
+) =>
+  queryOptions<
+    ListApiLogPathsApiApiLogsPathsGetResponse,
+    DefaultError,
+    ListApiLogPathsApiApiLogsPathsGetResponse,
+    ReturnType<typeof listApiLogPathsApiApiLogsPathsGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listApiLogPathsApiApiLogsPathsGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listApiLogPathsApiApiLogsPathsGetQueryKey(options),
+  })
+
+/**
+ * Delete Api Logs
+ *
+ * Очистить журнал запросов к VK Teams API.
+ */
+export const deleteApiLogsApiApiLogsDeleteMutation = (
+  options?: Partial<Options<DeleteApiLogsApiApiLogsDeleteData>>,
+): UseMutationOptions<
+  DeleteApiLogsApiApiLogsDeleteResponse,
+  DefaultError,
+  Options<DeleteApiLogsApiApiLogsDeleteData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    DeleteApiLogsApiApiLogsDeleteResponse,
+    DefaultError,
+    Options<DeleteApiLogsApiApiLogsDeleteData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await deleteApiLogsApiApiLogsDelete({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+export const listApiLogsApiApiLogsGetQueryKey = (options?: Options<ListApiLogsApiApiLogsGetData>) =>
+  createQueryKey('listApiLogsApiApiLogsGet', options)
+
+/**
+ * List Api Logs
+ *
+ * Постраничный список запросов к VK Teams API.
+ */
+export const listApiLogsApiApiLogsGetOptions = (options?: Options<ListApiLogsApiApiLogsGetData>) =>
+  queryOptions<
+    ListApiLogsApiApiLogsGetResponse,
+    ListApiLogsApiApiLogsGetError,
+    ListApiLogsApiApiLogsGetResponse,
+    ReturnType<typeof listApiLogsApiApiLogsGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listApiLogsApiApiLogsGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listApiLogsApiApiLogsGetQueryKey(options),
+  })
+
+export const listApiLogsApiApiLogsGetInfiniteQueryKey = (
+  options?: Options<ListApiLogsApiApiLogsGetData>,
+): QueryKey<Options<ListApiLogsApiApiLogsGetData>> =>
+  createQueryKey('listApiLogsApiApiLogsGet', options, true)
+
+/**
+ * List Api Logs
+ *
+ * Постраничный список запросов к VK Teams API.
+ */
+export const listApiLogsApiApiLogsGetInfiniteOptions = (
+  options?: Options<ListApiLogsApiApiLogsGetData>,
+) =>
+  infiniteQueryOptions<
+    ListApiLogsApiApiLogsGetResponse,
+    ListApiLogsApiApiLogsGetError,
+    InfiniteData<ListApiLogsApiApiLogsGetResponse>,
+    QueryKey<Options<ListApiLogsApiApiLogsGetData>>,
+    | number
+    | Pick<
+        QueryKey<Options<ListApiLogsApiApiLogsGetData>>[0],
+        'body' | 'headers' | 'path' | 'query'
+      >
+  >(
+    // @ts-ignore
+    {
+      queryFn: async ({ pageParam, queryKey, signal }) => {
+        // @ts-ignore
+        const page: Pick<
+          QueryKey<Options<ListApiLogsApiApiLogsGetData>>[0],
+          'body' | 'headers' | 'path' | 'query'
+        > =
+          typeof pageParam === 'object'
+            ? pageParam
+            : {
+                query: {
+                  page: pageParam,
+                },
+              }
+        const params = createInfiniteParams(queryKey, page)
+        const { data } = await listApiLogsApiApiLogsGet({
+          ...options,
+          ...params,
+          signal,
+          throwOnError: true,
+        })
+        return data
+      },
+      queryKey: listApiLogsApiApiLogsGetInfiniteQueryKey(options),
+    },
+  )
+
+export const getApiLogApiApiLogsLogIdGetQueryKey = (
+  options: Options<GetApiLogApiApiLogsLogIdGetData>,
+) => createQueryKey('getApiLogApiApiLogsLogIdGet', options)
+
+/**
+ * Get Api Log
+ *
+ * Одна запись журнала.
+ */
+export const getApiLogApiApiLogsLogIdGetOptions = (
+  options: Options<GetApiLogApiApiLogsLogIdGetData>,
+) =>
+  queryOptions<
+    GetApiLogApiApiLogsLogIdGetResponse,
+    GetApiLogApiApiLogsLogIdGetError,
+    GetApiLogApiApiLogsLogIdGetResponse,
+    ReturnType<typeof getApiLogApiApiLogsLogIdGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getApiLogApiApiLogsLogIdGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: getApiLogApiApiLogsLogIdGetQueryKey(options),
   })
 
 export const getOverviewApiOverviewGetQueryKey = (

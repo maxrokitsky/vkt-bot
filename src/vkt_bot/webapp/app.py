@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from vkt_bot import setup
 
 from .api import (
+    api_logs,
     auth,
     bot_settings,
     chat_users,
@@ -42,6 +43,7 @@ def create_app(*args, **kwargs) -> FastAPI:  # noqa: ARG001
     app.include_router(chat_users.router)
     app.include_router(bot_settings.router)
     app.include_router(events.router)
+    app.include_router(api_logs.router)
     app.include_router(overview.router)
     app.include_router(webhooks.router)
     app.include_router(webhooks.public_router)

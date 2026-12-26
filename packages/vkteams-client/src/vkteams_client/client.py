@@ -1,4 +1,6 @@
+from contextlib import asynccontextmanager
 import json
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any, Literal
 
@@ -40,6 +42,31 @@ def _query_bool(value: bool) -> str:  # noqa: FBT001
     return "true" if value else "false"
 
 
+def _sanitize_params(params: Any) -> dict[str, Any] | None:  # noqa: ANN401
+    """Подготовить параметры запроса для лога: убрать ``token`` и привести к dict."""
+    if not params:
+        return None
+    if isinstance(params, dict):
+        cleaned = {str(k): v for k, v in params.items() if str(k).lower() != "token"}
+        return cleaned or None
+    if isinstance(params, list):
+        grouped: dict[str, Any] = {}
+        for key, value in params:
+            k = str(key)
+            if k.lower() == "token":
+                continue
+            if k in grouped:
+                existing = grouped[k]
+                if isinstance(existing, list):
+                    existing.append(value)
+                else:
+                    grouped[k] = [existing, value]
+            else:
+                grouped[k] = value
+        return grouped or None
+    return None
+
+
 class VKTeams:
     """VKTeams."""
 
@@ -54,6 +81,9 @@ class VKTeams:
     #: в историю чата. Отдельный крючок, а не ``event_sink``: полный
     #: текст в журнал событий и в логи не идёт.
     message_sink: Callable[[str, str, str], Awaitable[None]] | None = None
+    #: Куда отдавать сырые запросы и ответы VK Teams API (для журнала в
+    #: админке). Как и остальные ``*_sink``, пакет в базу не ходит.
+    api_log_sink: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 
     def __init__(self, token: str) -> None:
         self.token = token
@@ -85,6 +115,159 @@ class VKTeams:
         except Exception:
             logger.exception("message_sink.failed", chat_id=chat_id)
 
+    async def record_api_call(self, entry: dict[str, Any]) -> None:
+        """Передать запись о вызове API в ``api_log_sink``.
+
+        Сбой записи лога не должен ломать работу бота.
+        """
+        if self.api_log_sink is None:
+            return
+        try:
+            await self.api_log_sink(entry)
+        except Exception:
+            logger.exception("api_log_sink.failed", path=entry.get("path"))
+
+    async def _log_http_response(
+        self,
+        *,
+        method: str,
+        path: str,
+        request_params: dict[str, Any] | None,
+        status_code: int,
+        http_ok: bool,
+        response_body: str,
+        duration_ms: int,
+    ) -> None:
+        if self.api_log_sink is None:
+            return
+
+        parsed: Any = None
+        response_text: str | None = None
+        try:
+            parsed = json.loads(response_body)
+        except ValueError:
+            response_text = response_body
+
+        parsed_dict = parsed if isinstance(parsed, dict) else None
+        ok: bool = (
+            bool(parsed_dict["ok"])
+            if parsed_dict is not None and "ok" in parsed_dict
+            else http_ok
+        )
+
+        # Пустой long-poll /events/get без событий и без ошибок пропускаем,
+        # иначе журнал забьётся пустыми опросами каждые 20-30 секунд.
+        if (
+            path == "/events/get"
+            and status_code == 200
+            and ok
+            and parsed_dict is not None
+            and not parsed_dict.get("events")
+        ):
+            return
+
+        error: str | None = None
+        if not ok and parsed_dict is not None:
+            desc = parsed_dict.get("description")
+            if desc:
+                error = str(desc)
+
+        await self.record_api_call(
+            {
+                "method": method,
+                "path": path,
+                "status_code": status_code,
+                "ok": ok,
+                "duration_ms": duration_ms,
+                "request_params": request_params,
+                "response_body": parsed_dict
+                if parsed_dict is not None
+                else ({"value": parsed} if parsed is not None else None),
+                "response_text": response_text,
+                "error": error,
+            }
+        )
+
+    @asynccontextmanager
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Any = None,
+        data: Any = None,
+        timeout: aiohttp.ClientTimeout | None = None,
+        log_params: dict[str, Any] | None = None,
+    ) -> AsyncIterator[tuple[aiohttp.ClientResponse, str]]:
+        """Выполнить HTTP-запрос к VK Teams API и записать его в ``api_log_sink``."""
+        started = time.monotonic()
+        req_params = (
+            _sanitize_params(log_params)
+            if log_params is not None
+            else _sanitize_params(params)
+        )
+        kwargs: dict[str, Any] = {}
+        if params is not None:
+            kwargs["params"] = params
+        if data is not None:
+            kwargs["data"] = data
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+
+        try:
+            cm = self.session.request(method, self.base_url + path, **kwargs)
+            response = await cm.__aenter__()
+        except Exception as exc:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            await self.record_api_call(
+                {
+                    "method": method,
+                    "path": path,
+                    "status_code": None,
+                    "ok": False,
+                    "duration_ms": duration_ms,
+                    "request_params": req_params,
+                    "response_body": None,
+                    "response_text": None,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
+            raise
+
+        try:
+            try:
+                response_body = await response.text()
+            except Exception as exc:
+                duration_ms = int((time.monotonic() - started) * 1000)
+                await self.record_api_call(
+                    {
+                        "method": method,
+                        "path": path,
+                        "status_code": response.status,
+                        "ok": False,
+                        "duration_ms": duration_ms,
+                        "request_params": req_params,
+                        "response_body": None,
+                        "response_text": None,
+                        "error": f"{type(exc).__name__}: {exc}",
+                    }
+                )
+                raise
+
+            duration_ms = int((time.monotonic() - started) * 1000)
+            await self._log_http_response(
+                method=method,
+                path=path,
+                request_params=req_params,
+                status_code=response.status,
+                http_ok=response.ok,
+                response_body=response_body,
+                duration_ms=duration_ms,
+            )
+            yield response, response_body
+        finally:
+            await cm.__aexit__(None, None, None)
+
     @property
     def session(self) -> aiohttp.ClientSession:
         """Сессия."""
@@ -101,11 +284,11 @@ class VKTeams:
         """Получить информацию о боте."""
         path = "/self/get"
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params={"token": self.token},
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = GetSelfResponse.model_validate_json(response_body)
             logger.debug("api.self", **await log_response(response))
             return result
@@ -146,12 +329,12 @@ class VKTeams:
         if inline_keyboard_markup:
             params["inlineKeyboardMarkup"] = inline_keyboard_markup
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = MsgResponse.model_validate_json(response_body)
             extra = await log_response(response)
             if result.ok:
@@ -201,12 +384,12 @@ class VKTeams:
         if inline_keyboard_markup:
             params["inlineKeyboardMarkup"] = inline_keyboard_markup
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = MsgResponse.model_validate_json(response_body)
             extra = await log_response(response)
             if result.ok:
@@ -246,12 +429,12 @@ class VKTeams:
         if not actions:
             params.append(("actions", ""))
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(10),
-        ) as response:
-            response_body = await response.text()
+        ) as (_response, response_body):
             result = Response.model_validate_json(response_body)
             if not result.ok:
                 logger.warning(
@@ -284,27 +467,28 @@ class VKTeams:
         if url:
             params["url"] = url
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
+        ) as (response, _response_body):
             logger.debug("api.callback_answered", **await log_response(response))
 
     async def get_events(self, last_event_id: int, poll_time: int) -> EventsResponse:
         """Отправить текстовое сообщение."""
         path = "/events/get"
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params={
                 "token": self.token,
                 "lastEventId": last_event_id,
                 "pollTime": poll_time,
             },
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (_response, response_body):
             result = EventsResponse.model_validate_json(response_body)
             if result.events:
                 for event in result.events:
@@ -321,11 +505,11 @@ class VKTeams:
         path = "/chats/getMembers"
 
         params = {"token": self.token, "chatId": chat_id}
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = GetMembersResponse.model_validate_json(response_body)
             logger.debug("api.members_fetched", **await log_response(response))
             return result
@@ -363,12 +547,12 @@ class VKTeams:
         path = "/chats/getInfo"
 
         params = {"token": self.token, "chatId": chat_id}
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = GET_CHAT_INFO.validate_json(response_body)
             # Тело не логируем, в отличие от остальных методов: здесь это
             # профиль человека (имя, «о себе», аватар) и ссылка-приглашение
@@ -403,12 +587,12 @@ class VKTeams:
         path = "/threads/add"
 
         params = {"token": self.token, "chatId": chat_id, "msgId": msg_id}
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = ThreadAddResponse.model_validate_json(response_body)
             logger.debug("api.thread_added", **await log_response(response))
             return result
@@ -435,12 +619,12 @@ class VKTeams:
         if with_existing is not None:
             params["withExisting"] = _query_bool(with_existing)
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = Response.model_validate_json(response_body)
             logger.debug("api.thread_autosubscribed", **await log_response(response))
             return result
@@ -470,12 +654,12 @@ class VKTeams:
         if cursor is not None:
             params["cursor"] = cursor
 
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
             timeout=aiohttp.ClientTimeout(30),
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = ThreadSubscribersResponse.model_validate_json(response_body)
             logger.debug("api.thread_subscribers", **await log_response(response))
             return result
@@ -510,11 +694,11 @@ class VKTeams:
         path = "/messages/deleteMessages"
 
         params = {"token": self.token, "chatId": chat_id, "msgId": msg_id}
-        async with self.session.get(
-            url=self.base_url + path,
+        async with self._request(
+            "GET",
+            path,
             params=params,
-        ) as response:
-            response_body = await response.text()
+        ) as (response, response_body):
             result = Response.model_validate_json(response_body)
             logger.debug("api.messages_deleted", **await log_response(response))
             return result
@@ -610,12 +794,12 @@ class VKTeams:
             if format:
                 params["format"] = json.dumps(format)
 
-            async with self.session.get(
-                url=self.base_url + path,
+            async with self._request(
+                "GET",
+                path,
                 params=params,
                 timeout=aiohttp.ClientTimeout(30),
-            ) as response:
-                response_body = await response.text()
+            ) as (response, response_body):
                 result = MsgResponse.model_validate_json(response_body)
                 send_message_logger.info(
                     "file.sent",
@@ -647,12 +831,23 @@ class VKTeams:
             # Добавляем файл
             data.add_field("file", file, filename=filename or "file")
 
-            async with self.session.post(
-                url=self.base_url + path,
+            log_params: dict[str, Any] = {
+                **params,
+                "filename": filename or "file",
+                "file_size": len(file),
+            }
+            if inline_keyboard_markup:
+                log_params["inlineKeyboardMarkup"] = inline_keyboard_markup
+            if format:
+                log_params["format"] = format
+
+            async with self._request(
+                "POST",
+                path,
                 data=data,
                 timeout=aiohttp.ClientTimeout(60),  # Больше времени для загрузки файла
-            ) as response:
-                response_body = await response.text()
+                log_params=log_params,
+            ) as (response, response_body):
                 result = MsgLoadFileResponse.model_validate_json(response_body)
                 send_message_logger.info(
                     "file.uploaded",
