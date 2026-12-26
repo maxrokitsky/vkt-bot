@@ -47,9 +47,11 @@ const { data: chat, isPending } = useQuery(
   computed(() => getChatApiChatsChatIdGetOptions({ path: { chat_id: chatId.value } })),
 )
 
+const isPrivate = computed(() => chat.value?.type === 'private')
+
 const { data: members, isPending: membersPending } = useQuery(
-  computed(() =>
-    listChatUsersApiChatUsersGetOptions({
+  computed(() => ({
+    ...listChatUsersApiChatUsersGetOptions({
       query: {
         chat_id: chatId.value,
         page: page.value,
@@ -57,7 +59,8 @@ const { data: members, isPending: membersPending } = useQuery(
         search: search.value || undefined,
       },
     }),
-  ),
+    enabled: Boolean(chat.value) && !isPrivate.value,
+  })),
 )
 
 /** Обычному пользователю API отдаёт только его собственные вебхуки чата. */
@@ -144,7 +147,7 @@ function webhookUrl(id: string) {
         </div>
       </PageSection>
 
-      <PageSection title="Участники" :description="membersDescription">
+      <PageSection v-if="!isPrivate" title="Участники" :description="membersDescription">
         <template #actions>
           <Input
             v-model="searchInput"
