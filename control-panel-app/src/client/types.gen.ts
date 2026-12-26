@@ -2036,6 +2036,14 @@ export type ListChatUsersApiChatUsersGetData = {
      * Chat Id
      */
     chat_id?: string | null
+    /**
+     * Is Admin
+     */
+    is_admin?: boolean | null
+    /**
+     * Is Bot
+     */
+    is_bot?: boolean | null
   }
   url: '/api/chat-users'
 }
@@ -2652,20 +2660,6 @@ export type HandleWebhookWebhooksWebhookIdPostResponses = {
 export type HandleWebhookWebhooksWebhookIdPostResponse =
   HandleWebhookWebhooksWebhookIdPostResponses[keyof HandleWebhookWebhooksWebhookIdPostResponses]
 
-export type RootGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: '/'
-}
-
-export type RootGetResponses = {
-  /**
-   * Successful Response
-   */
-  200: unknown
-}
-
 export type HealthHealthGetData = {
   body?: never
   path?: never
@@ -3014,6 +3008,20 @@ export type TriggerWebhookGlWebhooksWebhookIdTriggerPostError =
   TriggerWebhookGlWebhooksWebhookIdTriggerPostErrors[keyof TriggerWebhookGlWebhooksWebhookIdTriggerPostErrors]
 
 export type TriggerWebhookGlWebhooksWebhookIdTriggerPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: unknown
+}
+
+export type RootGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/'
+}
+
+export type RootGetResponses = {
   /**
    * Successful Response
    */

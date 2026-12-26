@@ -764,3 +764,96 @@ class TestSearchChatUsers:
         ).json()
 
         assert [item["id"] for item in body["items"]] == ["ivan@example.com"]
+
+
+class TestFilterChatUsersByRoleFlags:
+    """``GET /api/chat-users?is_admin=...&is_bot=...``."""
+
+    async def test_filter_admins_includes_superuser_and_owner(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        user: ChatUser,
+        owner: ChatUser,
+        superuser: ChatUser,
+    ) -> None:
+        body = (
+            await client.get(
+                "/api/chat-users",
+                params={"is_admin": "true"},
+                headers=auth_headers(user.id),
+            )
+        ).json()
+
+        assert body["total"] == 2
+        assert {item["id"] for item in body["items"]} == {owner.id, superuser.id}
+
+    async def test_filter_non_admins_excludes_superuser_and_owner(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        user: ChatUser,
+        owner: ChatUser,
+        superuser: ChatUser,
+    ) -> None:
+        body = (
+            await client.get(
+                "/api/chat-users",
+                params={"is_admin": "false"},
+                headers=auth_headers(user.id),
+            )
+        ).json()
+
+        assert body["total"] == 1
+        assert [item["id"] for item in body["items"]] == [user.id]
+
+    async def test_filter_bots(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        user: ChatUser,
+    ) -> None:
+        bot_user = await create_chat_user(session, "helper@bot.example", is_bot=True)
+
+        bots_body = (
+            await client.get(
+                "/api/chat-users",
+                params={"is_bot": "true"},
+                headers=auth_headers(user.id),
+            )
+        ).json()
+        humans_body = (
+            await client.get(
+                "/api/chat-users",
+                params={"is_bot": "false"},
+                headers=auth_headers(user.id),
+            )
+        ).json()
+
+        assert bots_body["total"] == 1
+        assert [item["id"] for item in bots_body["items"]] == [bot_user.id]
+        assert humans_body["total"] == 1
+        assert [item["id"] for item in humans_body["items"]] == [user.id]
+
+    async def test_combines_admin_and_bot_filters(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        user: ChatUser,
+        superuser: ChatUser,
+    ) -> None:
+        await create_chat_user(session, "bot@example.com", is_bot=True)
+        admin_bot = await create_chat_user(
+            session, "admin-bot@example.com", is_bot=True, is_superuser=True
+        )
+
+        body = (
+            await client.get(
+                "/api/chat-users",
+                params={"is_admin": "true", "is_bot": "true"},
+                headers=auth_headers(user.id),
+            )
+        ).json()
+
+        assert body["total"] == 1
+        assert [item["id"] for item in body["items"]] == [admin_bot.id]

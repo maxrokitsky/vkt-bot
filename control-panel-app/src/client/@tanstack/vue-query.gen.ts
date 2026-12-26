@@ -822,7 +822,7 @@ export const listChatUsersApiChatUsersGetQueryKey = (
  *
  * List all chat users with pagination.
  *
- * Optional search by name or id and filter by chat membership.
+ * Optional search by name or id and filters by chat membership, admin rights, or bot flag.
  */
 export const listChatUsersApiChatUsersGetOptions = (
   options?: Options<ListChatUsersApiChatUsersGetData>,
@@ -855,7 +855,7 @@ export const listChatUsersApiChatUsersGetInfiniteQueryKey = (
  *
  * List all chat users with pagination.
  *
- * Optional search by name or id and filter by chat membership.
+ * Optional search by name or id and filters by chat membership, admin rights, or bot flag.
  */
 export const listChatUsersApiChatUsersGetInfiniteOptions = (
   options?: Options<ListChatUsersApiChatUsersGetData>,
@@ -1486,26 +1486,6 @@ export const handleWebhookWebhooksWebhookIdPostMutation = (
   return mutationOptions
 }
 
-export const rootGetQueryKey = (options?: Options<RootGetData>) =>
-  createQueryKey('rootGet', options)
-
-/**
- * Root
- */
-export const rootGetOptions = (options?: Options<RootGetData>) =>
-  queryOptions<unknown, DefaultError, unknown, ReturnType<typeof rootGetQueryKey>>({
-    queryFn: async ({ queryKey, signal }) => {
-      const { data } = await rootGet({
-        ...options,
-        ...queryKey[0],
-        signal,
-        throwOnError: true,
-      })
-      return data
-    },
-    queryKey: rootGetQueryKey(options),
-  })
-
 export const healthHealthGetQueryKey = (options?: Options<HealthHealthGetData>) =>
   createQueryKey('healthHealthGet', options)
 
@@ -1932,3 +1912,23 @@ export const triggerWebhookGlWebhooksWebhookIdTriggerPostMutation = (
   }
   return mutationOptions
 }
+
+export const rootGetQueryKey = (options?: Options<RootGetData>) =>
+  createQueryKey('rootGet', options)
+
+/**
+ * Root
+ */
+export const rootGetOptions = (options?: Options<RootGetData>) =>
+  queryOptions<unknown, DefaultError, unknown, ReturnType<typeof rootGetQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await rootGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: rootGetQueryKey(options),
+  })

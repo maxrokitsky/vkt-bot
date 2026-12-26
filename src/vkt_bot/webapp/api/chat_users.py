@@ -8,7 +8,12 @@ from sqlalchemy.orm import selectinload
 from vkt_bot.core.events import Actor, EventType, emit
 from vkt_bot.core.models import ChatMembership, ChatUser, RoleAssignment
 from vkt_bot.core.models.event import EntityType
-from vkt_bot.core.queries.user import ChatUserInChatQuery, ChatUserSearchQuery
+from vkt_bot.core.queries.user import (
+    ChatUserAdminQuery,
+    ChatUserBotQuery,
+    ChatUserInChatQuery,
+    ChatUserSearchQuery,
+)
 from vkt_bot.core.repositories.role import (
     CreateRoleAssignmentSchema,
     RoleAssignmentRepository,
@@ -43,16 +48,20 @@ async def list_chat_users(
     size: int = 20,
     search: str | None = None,
     chat_id: str | None = None,
+    is_admin: bool | None = None,
+    is_bot: bool | None = None,
 ) -> PaginatedChatUsersResponse:
     """List all chat users with pagination.
 
-    Optional search by name or id and filter by chat membership.
+    Optional search by name or id and filters by chat membership, admin rights, or bot flag.
     """
     count_stmt = sa.select(sa.func.count()).select_from(ChatUser)
     users_stmt = sa.select(ChatUser)
     for query in (
         ChatUserSearchQuery(search=search),
         ChatUserInChatQuery(chat_id=chat_id),
+        ChatUserAdminQuery(is_admin=is_admin, owner_id=settings.owner_id),
+        ChatUserBotQuery(is_bot=is_bot),
     ):
         count_stmt = query.apply(count_stmt)
         users_stmt = query.apply(users_stmt)
