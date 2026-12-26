@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { Bot, Pencil, Plus, Trash2, UserMinus, Users } from 'lucide-vue-next'
@@ -35,7 +35,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import {
   Command,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -64,11 +63,16 @@ const {
 } = useConfirm<{ user_id: string; display_name: string }>()
 
 /**
- * Поиск участника идёт на сервер — список может быть большим. Локальный фильтр
- * `Command` при этом остаётся: поэтому value элемента содержит и имя, и id,
- * иначе он отбросил бы найденное сервером.
+ * Поиск участника идёт на сервер — список может быть большим, а поиск
+ * работает и по нику, которого нет в тексте элемента. Локальный фильтр
+ * `Command` отключён (`:should-filter="false"`), иначе он конфликтует
+ * с асинхронно приходящими результатами и может отбрасывать найденное.
  */
 const { searchInput, search } = useListQuery({ debounce: 250 })
+
+watch(addOpen, (open) => {
+  if (!open) searchInput.value = ''
+})
 
 const { data: role, isPending } = useQuery(
   computed(() => getRoleApiRolesRoleIdGetOptions({ path: { role_id: roleId.value } })),
@@ -170,13 +174,13 @@ const deleteRole = useMutation({
             </Button>
           </PopoverTrigger>
           <PopoverContent class="w-80 p-0" align="end">
-            <Command>
+            <Command :should-filter="false">
               <CommandInput v-model="searchInput" placeholder="Имя, ник или id" />
               <CommandList>
-                <CommandEmpty>
-                  {{ candidatesFetching ? 'Ищем…' : 'Никого не нашлось' }}
-                </CommandEmpty>
-                <CommandGroup>
+                <div v-if="!available.length" class="py-6 text-center text-sm">
+                  {{ candidatesFetching || searchInput !== search ? 'Ищем…' : 'Никого не нашлось' }}
+                </div>
+                <CommandGroup v-else>
                   <CommandItem
                     v-for="user in available"
                     :key="user.id"
