@@ -137,7 +137,10 @@ class TestGetChat:
         member = (
             await client.get("/api/chats/a@chat.agent", headers=auth_headers(user.id))
         ).json()
-        assert member["invite_link"] == "https://myteam.mail.ru/profile/AoLLi9QjQqY9G2FMXzA"
+        assert (
+            member["invite_link"]
+            == "https://myteam.mail.ru/profile/AoLLi9QjQqY9G2FMXzA"
+        )
 
     async def test_admin_sees_invite_link(
         self, client: httpx.AsyncClient, session: AsyncSession, owner: ChatUser
@@ -150,7 +153,9 @@ class TestGetChat:
             await client.get("/api/chats/a@chat.agent", headers=auth_headers(owner.id))
         ).json()
 
-        assert body["invite_link"] == "https://myteam.mail.ru/profile/AoLLi9QjQqY9G2FMXzA"
+        assert (
+            body["invite_link"] == "https://myteam.mail.ru/profile/AoLLi9QjQqY9G2FMXzA"
+        )
 
     async def test_list_has_no_invite_links(
         self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser

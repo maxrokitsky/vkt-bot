@@ -545,7 +545,9 @@ class TestNotifyRoleIsTagged:
     async def test_quotes_message_with_link_for_role_members(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
     ) -> None:
-        chat = await create_chat(session, "681869378@chat.agent", title="Тестовая группа")
+        chat = await create_chat(
+            session, "681869378@chat.agent", title="Тестовая группа"
+        )
         chat.invite_link = "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
         role = await create_role(session, "devs")
         user = await create_chat_user(session, "u@example.com")
@@ -677,7 +679,9 @@ class TestNotifyRoleIsTagged:
 
         Проверка работает там, где состав известен, — в обычном чате.
         """
-        chat = await create_chat(session, "681869378@chat.agent", title="Тестовая группа")
+        chat = await create_chat(
+            session, "681869378@chat.agent", title="Тестовая группа"
+        )
         chat.invite_link = "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
         role = await create_role(session, "devs")
         user = await create_chat_user(session, "outsider@example.com")
@@ -851,7 +855,10 @@ class TestNotifyRoleIsTagged:
         assert member_call.kwargs["parse_mode"] == "HTML"
         assert "forward_chat_id" not in member_call.kwargs
         assert "forward_msg_id" not in member_call.kwargs
-        assert "https://myteam.mail.ru/message/v1/" in member_call.kwargs["inline_keyboard_markup"]
+        assert (
+            "https://myteam.mail.ru/message/v1/"
+            in member_call.kwargs["inline_keyboard_markup"]
+        )
 
         # Посторонний не получает ни текста реплики, ни пересылки корня, ни ссылки.
         outsider_call = by_user[outsider.id]

@@ -81,8 +81,7 @@ class TestBuildThreadMessageUrl:
             "7723655807409061994",
         )
         assert (
-            url
-            == "https://myteam.mail.ru/message/v1/"
+            url == "https://myteam.mail.ru/message/v1/"
             "QW9MS2tlcFN5UjJmTzV0bzJ4QS83NzIzNjU1ODA3NDA5MDYxOTk0"
         )
 
@@ -93,8 +92,7 @@ class TestBuildThreadMessageUrl:
             "7723643893169782792",
         )
         assert (
-            url
-            == "https://myteam.mail.ru/message/v1/"
+            url == "https://myteam.mail.ru/message/v1/"
             "QW9MS2tlcFN5UjJmTzV0bzJ4QS83NjAwMzM3OTU5MDgyMDAwNDIzLzc3MjM2NDM4OTMxNjk3ODI3OTI="
         )
 
@@ -105,8 +103,7 @@ class TestBuildThreadMessageUrl:
             "7723643893169782792",
         )
         assert (
-            url
-            == "https://myteam.mail.ru/message/v1/"
+            url == "https://myteam.mail.ru/message/v1/"
             "QW9MS2tlcFN5UjJmTzV0bzJ4QS83NjAwMzM3OTU5MDgyMDAwNDIzLzc3MjM2NDM4OTMxNjk3ODI3OTI="
         )
         assert (
@@ -114,7 +111,9 @@ class TestBuildThreadMessageUrl:
             == "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
         )
 
-    @pytest.mark.parametrize("invite_link", [None, "", "not-a-url", "https://myteam.mail.ru/"])
+    @pytest.mark.parametrize(
+        "invite_link", [None, "", "not-a-url", "https://myteam.mail.ru/"]
+    )
     def test_returns_none_for_missing_or_invalid_invite_link(
         self, invite_link: str | None
     ) -> None:
