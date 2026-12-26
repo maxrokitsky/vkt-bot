@@ -41,32 +41,49 @@ class FilterByOk(ApiLogQuery):
         return statement.where(ApiLog.ok.is_(self.ok))
 
 
+def _like_pattern(text: str, *, escape: str = "!") -> str:
+    """Собрать подстроковый шаблон LIKE с явным escape-символом.
+
+    В PostgreSQL обратный слэш ``\\`` по умолчанию считается escape-символом
+    в ``ILIKE``, из-за чего поиск ``\\uXXXX`` в JSON-строках не находит
+    совпадений. Явный ``ESCAPE '!'`` делает ``\\`` обычным символом и в
+    PostgreSQL, и в SQLite.
+    """
+    escaped = (
+        text.replace(escape, escape + escape)
+        .replace("%", f"{escape}%")
+        .replace("_", f"{escape}_")
+    )
+    return f"%{escaped}%"
+
+
 class SearchApiLogs(ApiLogQuery):
     """Поиск по пути, ошибке, trace_id, параметрам запроса и телу ответа."""
 
     search_query: str
 
     def apply(self, statement: Statement) -> Statement:
-        pattern = f"%{self.search_query}%"
+        escape = "!"
+        pattern = _like_pattern(self.search_query, escape=escape)
         # ``sa.JSON`` по умолчанию сохраняет не-ASCII символы как ``\uXXXX``,
         # поэтому ищем и по исходной строке, и по её JSON-экранированной форме.
-        escaped = json.dumps(self.search_query, ensure_ascii=True)[1:-1]
-        escaped_pattern = f"%{escaped}%"
+        json_escaped = json.dumps(self.search_query, ensure_ascii=True)[1:-1]
+        escaped_pattern = _like_pattern(json_escaped, escape=escape)
         req_text = sa.cast(ApiLog.request_params, sa.Text)
         resp_text = sa.cast(ApiLog.response_body, sa.Text)
         conditions = [
-            ApiLog.path.ilike(pattern),
-            ApiLog.error.ilike(pattern),
-            ApiLog.trace_id.ilike(pattern),
-            req_text.ilike(pattern),
-            resp_text.ilike(pattern),
-            ApiLog.response_text.ilike(pattern),
+            ApiLog.path.ilike(pattern, escape=escape),
+            ApiLog.error.ilike(pattern, escape=escape),
+            ApiLog.trace_id.ilike(pattern, escape=escape),
+            req_text.ilike(pattern, escape=escape),
+            resp_text.ilike(pattern, escape=escape),
+            ApiLog.response_text.ilike(pattern, escape=escape),
         ]
-        if escaped != self.search_query:
+        if json_escaped != self.search_query:
             conditions.extend(
                 [
-                    req_text.ilike(escaped_pattern),
-                    resp_text.ilike(escaped_pattern),
+                    req_text.ilike(escaped_pattern, escape=escape),
+                    resp_text.ilike(escaped_pattern, escape=escape),
                 ]
             )
         return statement.where(sa.or_(*conditions))
