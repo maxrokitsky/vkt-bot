@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { Bot, Crown, Shield, Users } from 'lucide-vue-next'
@@ -22,21 +22,25 @@ const { page, pageSize, searchInput, search } = useListQuery()
 const onlyAdmins = ref(false)
 const onlyBots = ref(false)
 
+watch([onlyAdmins, onlyBots], () => {
+  page.value = 1
+})
+
 const { data, isPending, isError, refetch } = useQuery(
   computed(() =>
     listChatUsersApiChatUsersGetOptions({
-      query: { page: page.value, size: pageSize.value, search: search.value || undefined },
+      query: {
+        page: page.value,
+        size: pageSize.value,
+        search: search.value || undefined,
+        is_admin: onlyAdmins.value ? true : undefined,
+        is_bot: onlyBots.value ? true : undefined,
+      },
     }),
   ),
 )
 
-/** Фильтры считаются по загруженной странице — на бэкенде их пока нет. */
-const rows = computed(() => {
-  const items = data.value?.items ?? []
-  return items
-    .filter((user) => !onlyAdmins.value || user.is_superuser || user.is_owner)
-    .filter((user) => !onlyBots.value || user.is_bot)
-})
+const rows = computed(() => data.value?.items ?? [])
 
 const filtered = computed(() => onlyAdmins.value || onlyBots.value)
 </script>
@@ -47,11 +51,11 @@ const filtered = computed(() => onlyAdmins.value || onlyBots.value)
 
     <DataToolbar v-model:search="searchInput" placeholder="Имя, ник или id">
       <template #filters>
-        <Toggle v-model:pressed="onlyAdmins" variant="outline" size="sm" class="gap-1.5">
+        <Toggle v-model="onlyAdmins" variant="outline" size="sm" class="gap-1.5">
           <Shield class="size-3.5" />
           Админы
         </Toggle>
-        <Toggle v-model:pressed="onlyBots" variant="outline" size="sm" class="gap-1.5">
+        <Toggle v-model="onlyBots" variant="outline" size="sm" class="gap-1.5">
           <Bot class="size-3.5" />
           Боты
         </Toggle>

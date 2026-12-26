@@ -428,7 +428,7 @@ export const removeRoleMemberApiRolesRoleIdMembersUserIdDelete = <
  *
  * List all chat users with pagination.
  *
- * Optional search by name or id and filter by chat membership.
+ * Optional search by name or id and filters by chat membership, admin rights, or bot flag.
  */
 export const listChatUsersApiChatUsersGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListChatUsersApiChatUsersGetData, ThrowOnError>,
@@ -790,14 +790,6 @@ export const handleWebhookWebhooksWebhookIdPost = <ThrowOnError extends boolean 
   })
 
 /**
- * Root
- */
-export const rootGet = <ThrowOnError extends boolean = false>(
-  options?: Options<RootGetData, ThrowOnError>,
-) =>
-  (options?.client ?? client).get<RootGetResponses, unknown, ThrowOnError>({ url: '/', ...options })
-
-/**
  * Health
  */
 export const healthHealthGet = <ThrowOnError extends boolean = false>(
@@ -1004,3 +996,11 @@ export const triggerWebhookGlWebhooksWebhookIdTriggerPost = <ThrowOnError extend
       ...options.headers,
     },
   })
+
+/**
+ * Root
+ */
+export const rootGet = <ThrowOnError extends boolean = false>(
+  options?: Options<RootGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<RootGetResponses, unknown, ThrowOnError>({ url: '/', ...options })

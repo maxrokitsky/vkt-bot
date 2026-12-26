@@ -63,3 +63,31 @@ class ChatUserSearchQuery(ChatUserQuery):
                 ChatUser.id.ilike(pattern),
             )
         )
+
+
+class ChatUserAdminQuery(ChatUserQuery):
+    """Фильтр по правам администратора (суперпользователь или владелец)."""
+
+    is_admin: bool | None = None
+    owner_id: str | None = None
+
+    def apply(self, statement: Statement) -> Statement:
+        if self.is_admin is None:
+            return statement
+        condition = (
+            sa.or_(ChatUser.is_superuser.is_(True), ChatUser.id == self.owner_id)
+            if self.owner_id
+            else ChatUser.is_superuser.is_(True)
+        )
+        return statement.where(condition if self.is_admin else ~condition)
+
+
+class ChatUserBotQuery(ChatUserQuery):
+    """Фильтр по флагу бота."""
+
+    is_bot: bool | None = None
+
+    def apply(self, statement: Statement) -> Statement:
+        if self.is_bot is None:
+            return statement
+        return statement.where(ChatUser.is_bot.is_(self.is_bot))
