@@ -20,7 +20,25 @@ import structlog
 
 from vkt_bot.core.constants import THREADS_AUTOSUBSCRIBE_SETTING
 from vkt_bot.core.repositories.bot_settings import BotSettingsRepository
+from vkt_bot.core.repositories.thread import ThreadRepository
 from vkt_bot.db.session import async_session
+from vkt_bot.utils.links import (
+    build_message_url,
+    build_thread_message_url,
+    normalize_invite_link,
+)
+
+__all__ = (
+    "NOT_A_THREAD",
+    "autosubscribe_enabled",
+    "build_message_url",
+    "build_thread_message_url",
+    "ensure_thread_for_message",
+    "get_or_create_thread",
+    "is_thread",
+    "normalize_invite_link",
+    "set_thread_autosubscribe",
+)
 
 if TYPE_CHECKING:
     from vkteams_client import VKTeams
@@ -150,3 +168,30 @@ async def is_thread(bot: VKTeams, chat_id: str) -> bool:
     else:
         logger.warning("thread.check_refused", chat_id=chat_id, reason=description)
     return False
+
+
+async def ensure_thread_for_message(
+    bot: VKTeams,
+    chat_id: str,
+    msg_id: str,
+) -> str | None:
+    """Создать (или получить) обсуждение для сообщения и запомнить его в БД."""
+    thread_id = await get_or_create_thread(bot, chat_id, msg_id)
+    if not thread_id:
+        return None
+    try:
+        async with async_session() as session:
+            await ThreadRepository(session).remember(
+                thread_id=thread_id,
+                parent_chat_id=chat_id,
+                root_msg_id=msg_id,
+            )
+            await session.commit()
+    except Exception:
+        logger.exception(
+            "thread.remember_failed",
+            thread_id=thread_id,
+            chat_id=chat_id,
+            msg_id=msg_id,
+        )
+    return thread_id

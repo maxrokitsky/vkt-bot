@@ -9,7 +9,12 @@ import pytest
 
 from vkteams_client.types import ThreadAddResponse
 
-from vkt_bot.core.threads import get_or_create_thread
+from vkt_bot.core.threads import (
+    build_message_url,
+    build_thread_message_url,
+    get_or_create_thread,
+    normalize_invite_link,
+)
 
 if TYPE_CHECKING:
     from tests.conftest import FakeBot
@@ -65,3 +70,52 @@ class TestGetOrCreateThread:
         fake_bot.errors["threads_add"] = TimeoutError("нет связи")
 
         assert await get_or_create_thread(fake_bot, CHAT_ID, MSG_ID) is None  # type: ignore[arg-type]
+
+
+class TestBuildThreadMessageUrl:
+    """``build_thread_message_url``."""
+
+    def test_builds_regular_message_url(self) -> None:
+        url = build_message_url(
+            "https://icq.com/chat/AoLKkepSyR2fO5to2xA",
+            "7723655807409061994",
+        )
+        assert (
+            url
+            == "https://myteam.mail.ru/message/v1/"
+            "QW9MS2tlcFN5UjJmTzV0bzJ4QS83NzIzNjU1ODA3NDA5MDYxOTk0"
+        )
+
+    def test_builds_base64_message_url(self) -> None:
+        url = build_thread_message_url(
+            "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA",
+            "7600337959082000423",
+            "7723643893169782792",
+        )
+        assert (
+            url
+            == "https://myteam.mail.ru/message/v1/"
+            "QW9MS2tlcFN5UjJmTzV0bzJ4QS83NjAwMzM3OTU5MDgyMDAwNDIzLzc3MjM2NDM4OTMxNjk3ODI3OTI="
+        )
+
+    def test_replaces_legacy_icq_domain_with_myteam(self) -> None:
+        url = build_thread_message_url(
+            "https://icq.com/chat/AoLKkepSyR2fO5to2xA",
+            "7600337959082000423",
+            "7723643893169782792",
+        )
+        assert (
+            url
+            == "https://myteam.mail.ru/message/v1/"
+            "QW9MS2tlcFN5UjJmTzV0bzJ4QS83NjAwMzM3OTU5MDgyMDAwNDIzLzc3MjM2NDM4OTMxNjk3ODI3OTI="
+        )
+        assert (
+            normalize_invite_link("https://icq.com/chat/AoLKkepSyR2fO5to2xA")
+            == "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
+        )
+
+    @pytest.mark.parametrize("invite_link", [None, "", "not-a-url", "https://myteam.mail.ru/"])
+    def test_returns_none_for_missing_or_invalid_invite_link(
+        self, invite_link: str | None
+    ) -> None:
+        assert build_thread_message_url(invite_link, "1", "2") is None

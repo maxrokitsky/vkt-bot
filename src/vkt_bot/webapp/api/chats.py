@@ -9,6 +9,7 @@ from vkt_bot.core.chats import resolve_chat_titles
 from vkt_bot.core.models import Chat, ChatMembership, ChatUser, Webhook
 from vkt_bot.core.queries.chat import ChatSearchQuery
 from vkt_bot.core.repositories.chat import ChatRepository
+from vkt_bot.utils.links import normalize_invite_link
 from vkt_bot.webapp.dependencies import (
     CurrentAdminUser,
     CurrentUser,
@@ -120,7 +121,7 @@ async def get_chat(
         title=titles[chat.id],
         about=chat.about,
         rules=chat.rules,
-        invite_link=chat.invite_link if visible_link else None,
+        invite_link=normalize_invite_link(chat.invite_link) if visible_link else None,
         public=chat.public,
         join_moderation=chat.join_moderation,
         member_count=member_count or 0,

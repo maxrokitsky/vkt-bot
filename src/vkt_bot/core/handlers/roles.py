@@ -1,3 +1,4 @@
+import html
 import json
 import re
 from typing import ClassVar
@@ -32,12 +33,21 @@ from vkt_bot.core.repositories.user import ChatUserRepository
 from vkt_bot.app import dispatcher
 from vkt_bot.core.events import Actor, EventType, emit
 from vkt_bot.core.models.event import EntityType, EventSource
+from vkt_bot.core.models.thread import Thread
+from vkt_bot.core.repositories.thread import ThreadRepository
 from vkt_bot.core.handlers.callback import CallbackData, DeleteRoleCallbackData
 from vkt_bot.core.handlers.mixins import AdminRequiredMixin
-from vkt_bot.core.threads import is_thread
+from vkt_bot.core.threads import (
+    build_message_url,
+    build_thread_message_url,
+    is_thread,
+)
 from vkt_bot.utils.message import mention, sender_name
 
 logger = structlog.get_logger("vkt_bot.handlers.roles")
+
+#: Максимум символов в цитате сообщения при упоминании роли.
+MENTION_QUOTE_LIMIT = 150
 
 
 @dispatcher.register_handler
@@ -402,8 +412,24 @@ class NotifyRoleIsTaggedHandler(MessageHandler):
                     # запросы к API, и делать их незачем.
                     return
 
-                text = await self.notification_text(session, event.payload.chat)
-                audience = await self.audience(bot, session, event.payload.chat.chatId)
+                thread = await ThreadRepository(session).get_by_thread_id(
+                    event.payload.chat.chatId
+                )
+                if thread is not None:
+                    text, keyboard = await self.thread_notification(
+                        session, thread, event.payload.msgId
+                    )
+                    audience: set[str] | None = await ChatMembershipRepository(
+                        session
+                    ).user_ids(thread.parent_chat_id)
+                else:
+                    text, keyboard = await self.chat_notification(
+                        session, event.payload.chat, event.payload.msgId
+                    )
+                    audience = await self.audience(
+                        bot, session, event.payload.chat.chatId
+                    )
+
                 for user in users:
                     await self.notify(
                         bot,
@@ -411,6 +437,7 @@ class NotifyRoleIsTaggedHandler(MessageHandler):
                         text,
                         event,
                         may_see_content=audience is None or user.id in audience,
+                        keyboard=keyboard,
                     )
 
                 await emit(
@@ -461,54 +488,79 @@ class NotifyRoleIsTaggedHandler(MessageHandler):
         event: NewMessageEvent,
         *,
         may_see_content: bool,
+        keyboard: str | None = None,
     ) -> None:
         """Уведомить пользователя об упоминании.
 
-        Обычно пересылаем исходное сообщение. Из обсуждения пересылка
-        может не пройти — сервер отвечает ``ok: false``, и уведомление
-        молча теряется. Поэтому на отказ шлём текст сообщения напрямую —
-        но только тому, кому он и так доступен: пересылку получатель без
-        доступа не открыл бы, а наш текст прочитал бы.
+        Участнику чата шлём заголовок, автора, текст сообщения цитатой и
+        кнопку перехода (если известна ссылка). Тем, кто не состоит в
+        чате-источнике, уходит только заголовок без текста и кнопки.
         """
-        result = await bot.send_text(
-            chat_id=user_id,
-            text=text,
-            # У обсуждения свой chatId, пересылка из него —
-            # такая же, как из обычного чата.
-            forward_chat_id=event.payload.chat.chatId,
-            forward_msg_id=event.payload.msgId,
-        )
-        if result is None or result.ok:
+        if not may_see_content:
+            await bot.send_text(chat_id=user_id, text=text)
             return
 
-        logger.warning(
-            "role.mention_forward_failed",
-            chat_id=event.payload.chat.chatId,
-            reason=result.description,
+        await bot.send_text(
+            chat_id=user_id,
+            text=self.quoted_text(text, event),
+            parse_mode="HTML",
+            inline_keyboard_markup=keyboard,
         )
-        body = self.quoted_text(text, event) if may_see_content else text
-        await bot.send_text(chat_id=user_id, text=body)
+
+    async def chat_notification(
+        self, session: AsyncSession, chat: ChatPayload, msg_id: str
+    ) -> tuple[str, str | None]:
+        """Заголовок уведомления и inline-кнопка для обычного чата."""
+        stored = await ChatRepository(session).get_or_none(chat.chatId)
+        title = chat.title or (stored.title if stored else None)
+        text = f'Вас упомянули в группе "{title}"' if title else "Вас упомянули"
+        url = build_message_url(stored.invite_link if stored else None, msg_id)
+        keyboard = (
+            json.dumps(
+                [[{"text": "Перейти к сообщению", "url": url}]], ensure_ascii=False
+            )
+            if url
+            else None
+        )
+        return text, keyboard
+
+    async def thread_notification(
+        self, session: AsyncSession, thread: Thread, msg_id: str
+    ) -> tuple[str, str | None]:
+        """Заголовок уведомления и inline-кнопка для известного треда."""
+        parent = await ChatRepository(session).get_or_none(thread.parent_chat_id)
+        title = parent.title if parent else None
+        text = (
+            f'Вас упомянули в обсуждении в группе "{title}"'
+            if title
+            else "Вас упомянули в обсуждении"
+        )
+        url = build_thread_message_url(
+            parent.invite_link if parent else None,
+            thread.root_msg_id,
+            msg_id,
+        )
+        keyboard = (
+            json.dumps(
+                [[{"text": "Перейти к сообщению", "url": url}]], ensure_ascii=False
+            )
+            if url
+            else None
+        )
+        return text, keyboard
 
     @staticmethod
     def quoted_text(text: str, event: NewMessageEvent) -> str:
-        """Уведомление без пересылки: сам текст сообщения и его автор."""
+        """Уведомление в HTML: заголовок, автор и текст сообщения цитатой."""
+        header = html.escape(text, quote=False)
         body = (event.payload.text or "").strip()
         if not body:
-            return text
-        return f"{text}\n\n{sender_name(event.payload.sender)}: {body}"
-
-    async def notification_text(self, session: AsyncSession, chat: ChatPayload) -> str:
-        """Текст уведомления об упоминании.
-
-        В событиях из обсуждений названия чата нет, а в базе оно может
-        оказаться от прошлых событий. Если названия нет вовсе — не выдумываем
-        его: контекст даёт пересланное сообщение.
-        """
-        title = chat.title
-        if not title:
-            stored = await ChatRepository(session).get_or_none(chat.chatId)
-            title = stored.title if stored else None
-        return f'Вас упомянули в группе "{title}"' if title else "Вас упомянули"
+            return header
+        if len(body) > MENTION_QUOTE_LIMIT:
+            body = body[:MENTION_QUOTE_LIMIT].rstrip() + "…"
+        author = html.escape(sender_name(event.payload.sender), quote=False)
+        quoted = html.escape(body, quote=False)
+        return f"{header}\n\n{author}:\n<blockquote>{quoted}</blockquote>"
 
 
 @dispatcher.register_handler

@@ -3,14 +3,20 @@ from typing import ClassVar
 import structlog
 
 from vkteams_client import VKTeams
+from vkteams_client.enums import ChatType
 from vkteams_client.types import NewMessageEvent
-from vkt_dispatcher.handlers import CommandHandler
+from vkt_dispatcher.handlers import CommandHandler, MessageHandler
 
 from vkt_bot.app import dispatcher
 from vkt_bot.core.events import Actor, EventType, emit
 from vkt_bot.core.handlers.mixins import AdminRequiredMixin
 from vkt_bot.core.models.event import EntityType
-from vkt_bot.core.threads import set_thread_autosubscribe
+from vkt_bot.core.repositories.thread import ThreadRepository
+from vkt_bot.core.threads import (
+    autosubscribe_enabled,
+    ensure_thread_for_message,
+    set_thread_autosubscribe,
+)
 from vkt_bot.db.session import async_session
 from vkt_bot.utils.message import mention
 
@@ -66,3 +72,30 @@ class SubscribeThreadsHandler(AdminRequiredMixin, CommandHandler):
             await bot.send_text(
                 chat_id, f"{who}, больше не подписываюсь на обсуждения этого чата."
             )
+
+
+@dispatcher.register_handler
+class EnsureThreadHandler(MessageHandler):
+    """Заранее создаёт обсуждение к новым сообщениям группы и запоминает его.
+
+    VK Teams API не отдаёт родительский чат и корневое сообщение в событиях
+    из треда. Вызов ``threads/add`` при появлении сообщения в группе даёт
+    ``threadId``, который мы сохраняем в ``threads``, чтобы при упоминаниях
+    внутри обсуждения знать родительскую группу и корневое сообщение.
+    """
+
+    async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
+        chat = event.payload.chat
+        if chat.type != ChatType.GROUP:
+            return
+        # У событий из обсуждений ``title`` пустой — отсекаем их без запроса к API.
+        if not chat.title:
+            return
+        if not await autosubscribe_enabled():
+            return
+
+        async with async_session() as session:
+            if await ThreadRepository(session).exists(chat.chatId):
+                return
+
+        await ensure_thread_for_message(bot, chat.chatId, event.payload.msgId)

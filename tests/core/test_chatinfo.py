@@ -226,7 +226,7 @@ class TestEnrichChat:
         assert chat.title == "Тест группа"
         assert chat.about == "Описание"
         assert chat.rules == "Правила"
-        assert chat.invite_link == "https://icq.com/chat/AoLLi9QjQqY9G2FMXzA"
+        assert chat.invite_link == "https://myteam.mail.ru/profile/AoLLi9QjQqY9G2FMXzA"
         assert chat.public is False
         assert chat.join_moderation is False
 
