@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 from typing import TYPE_CHECKING
 
+import httpx
 import pytest
 from jose import jwt
 
@@ -16,7 +17,8 @@ from tests.conftest import auth_headers, table_count
 from tests.factories import create_chat_user
 
 if TYPE_CHECKING:
-    import httpx
+    from pathlib import Path
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from vkt_bot.config import VktSettings
@@ -374,3 +376,35 @@ class TestServiceEndpoints:
     async def test_health(self, client: httpx.AsyncClient) -> None:
         response = await client.get("/health")
         assert response.json() == {"status": "ok"}
+
+    async def test_spa_serving(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from vkt_bot.webapp import app as webapp_module
+
+        (tmp_path / "index.html").write_text("<html>SPA</html>", encoding="utf-8")
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / "app.js").write_text("console.log(1)", encoding="utf-8")
+
+        monkeypatch.setattr(webapp_module, "STATIC_DIR", str(tmp_path))
+        spa_app = webapp_module.create_app()
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=spa_app),
+            base_url="http://test",
+        ) as spa_client:
+            root = await spa_client.get("/")
+            assert root.status_code == 200
+            assert "SPA" in root.text
+
+            login = await spa_client.get("/login?token=abc")
+            assert login.status_code == 200
+            assert "SPA" in login.text
+
+            asset = await spa_client.get("/assets/app.js")
+            assert asset.status_code == 200
+            assert "console.log(1)" in asset.text
+
+            missing_api = await spa_client.get("/api/does-not-exist")
+            assert missing_api.status_code == 404

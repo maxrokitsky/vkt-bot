@@ -3,8 +3,11 @@ import { client } from './client/client.gen'
 /**
  * Адрес бэкенда. Он же нужен для публичных ссылок вебхуков, поэтому вынесен:
  * фронт в dev живёт на другом порту, и `window.location.origin` там врёт.
+ * В собранном образе фронт отдаётся самим FastAPI с того же домена.
  */
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8765'
+export const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ??
+  (import.meta.env.DEV ? 'http://localhost:8765' : window.location.origin)
 
 client.setConfig({ baseUrl: API_BASE_URL })
 

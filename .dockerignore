@@ -5,3 +5,5 @@
 .mypy_cache
 __pycache__
 docker-compose.yaml
+control-panel-app/node_modules
+control-panel-app/dist

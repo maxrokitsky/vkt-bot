@@ -1,23 +1,25 @@
 from pathlib import Path
-from fastapi import FastAPI
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 
 from vkt_bot import setup
 
-from .middleware import RequestContextMiddleware
 from .api import (
     auth,
-    chats,
-    roles,
-    chat_users,
     bot_settings,
+    chat_users,
+    chats,
     events,
     overview,
+    roles,
     webhooks,
 )
+from .middleware import RequestContextMiddleware
 
 STATIC_DIR = "./static"
+_RESERVED_PREFIXES = ("api/", "webhooks/")
 
 
 def create_app(*args, **kwargs) -> FastAPI:  # noqa: ARG001
@@ -44,10 +46,6 @@ def create_app(*args, **kwargs) -> FastAPI:  # noqa: ARG001
     app.include_router(webhooks.router)
     app.include_router(webhooks.public_router)
 
-    @app.get("/")
-    async def root():
-        return {"message": "VKT Bot API"}
-
     @app.get("/health")
     async def health():
         return {"status": "ok"}
@@ -57,7 +55,29 @@ def create_app(*args, **kwargs) -> FastAPI:  # noqa: ARG001
     # ``worker.broker_client()``.
     setup(app)
 
-    Path(STATIC_DIR).mkdir(parents=True, exist_ok=True)
-    app.mount("/", StaticFiles(directory="./static", html=True), name="static")
+    static_root = Path(STATIC_DIR).resolve()
+    static_root.mkdir(parents=True, exist_ok=True)
+
+    @app.get("/")
+    async def root():
+        index = static_root / "index.html"
+        if index.is_file():
+            return FileResponse(index)
+        return {"message": "VKT Bot API"}
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def spa_fallback(full_path: str):
+        if full_path in ("api", "webhooks") or full_path.startswith(_RESERVED_PREFIXES):
+            raise HTTPException(status_code=404, detail="Not Found")
+
+        candidate = (static_root / full_path).resolve()
+        if candidate.is_relative_to(static_root) and candidate.is_file():
+            return FileResponse(candidate)
+
+        index = static_root / "index.html"
+        if index.is_file():
+            return FileResponse(index)
+
+        raise HTTPException(status_code=404, detail="Not Found")
 
     return app
