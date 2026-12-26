@@ -572,3 +572,83 @@ class TestSearchChats:
         ).json()
 
         assert [item["id"] for item in body["items"]] == ["a@chat.agent"]
+
+
+class TestPrivateChatTitle:
+    """Название личного чата формируется из имени собеседника."""
+
+    async def test_list_uses_peer_display_name(
+        self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
+    ) -> None:
+        peer = await create_chat_user(
+            session, "ivan@example.com", first_name="Иван", last_name="Петров"
+        )
+        await create_chat(session, peer.id, chat_type="private")
+
+        body = (await client.get("/api/chats", headers=auth_headers(user.id))).json()
+
+        assert body["items"][0]["title"] == "Иван Петров"
+
+    async def test_list_falls_back_to_chat_id_without_user_record(
+        self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
+    ) -> None:
+        await create_chat(session, "ghost@example.com", chat_type="private")
+
+        body = (await client.get("/api/chats", headers=auth_headers(user.id))).json()
+
+        assert body["items"][0]["title"] == "ghost@example.com"
+
+    async def test_detail_uses_peer_display_name(
+        self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
+    ) -> None:
+        peer = await create_chat_user(session, "anna@example.com", nick="anna_dev")
+        await create_chat(session, peer.id, chat_type="private")
+
+        body = (
+            await client.get(
+                f"/api/chats/{peer.id}", headers=auth_headers(user.id)
+            )
+        ).json()
+
+        assert body["title"] == "anna_dev"
+
+    async def test_search_finds_private_chat_by_peer_name(
+        self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
+    ) -> None:
+        peer = await create_chat_user(
+            session, "p@example.com", first_name="Alexey", last_name="Smirnov"
+        )
+        await create_chat(session, peer.id, chat_type="private")
+        await create_chat(session, "other@chat.agent", title="Releases")
+
+        body = (
+            await client.get(
+                "/api/chats",
+                params={"search": "Smirnov"},
+                headers=auth_headers(user.id),
+            )
+        ).json()
+
+        assert body["total"] == 1
+        assert body["items"][0]["id"] == peer.id
+        assert body["items"][0]["title"] == "Alexey Smirnov"
+
+    async def test_user_detail_chats_uses_private_title(
+        self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
+    ) -> None:
+        peer = await create_chat_user(
+            session, "olga@example.com", first_name="Ольга"
+        )
+        chat = await create_chat(session, peer.id, chat_type="private")
+        session.add(ChatMembership(chat_id=chat.id, user_id=peer.id))
+        await session.commit()
+
+        body = (
+            await client.get(
+                f"/api/chat-users/{peer.id}", headers=auth_headers(user.id)
+            )
+        ).json()
+
+        assert body["chats"] == [
+            {"id": peer.id, "type": "private", "title": "Ольга"}
+        ]

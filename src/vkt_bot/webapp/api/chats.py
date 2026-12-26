@@ -5,6 +5,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, status
 
 from vkt_bot.app import bot
+from vkt_bot.core.chats import resolve_chat_titles
 from vkt_bot.core.models import Chat, ChatMembership, ChatUser, Webhook
 from vkt_bot.core.queries.chat import ChatSearchQuery
 from vkt_bot.core.repositories.chat import ChatRepository
@@ -63,9 +64,15 @@ async def list_chats(
     )
     result = await session.scalars(stmt)
     chats = result.all()
+    titles = await resolve_chat_titles(session, chats)
 
     return PaginatedChatsResponse(
-        items=[ChatResponse.model_validate(chat) for chat in chats],
+        items=[
+            ChatResponse.model_validate(chat).model_copy(
+                update={"title": titles[chat.id]}
+            )
+            for chat in chats
+        ],
         total=total,
         page=page,
         size=size,
@@ -105,10 +112,12 @@ async def get_chat(
         session, chat_id, current_user.id
     )
 
+    titles = await resolve_chat_titles(session, [chat])
+
     return ChatDetailResponse(
         id=chat.id,
         type=chat.type,
-        title=chat.title,
+        title=titles[chat.id],
         about=chat.about,
         rules=chat.rules,
         invite_link=chat.invite_link if visible_link else None,

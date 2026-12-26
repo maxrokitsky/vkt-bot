@@ -5,6 +5,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy.orm import selectinload
 
+from vkt_bot.core.chats import resolve_chat_titles
 from vkt_bot.core.events import Actor, EventType, emit
 from vkt_bot.core.models import ChatMembership, ChatUser, RoleAssignment
 from vkt_bot.core.models.event import EntityType
@@ -102,7 +103,12 @@ async def get_chat_user(
             detail="Chat user not found",
         )
 
-    return ChatUserDetailResponse.model_validate(user)
+    titles = await resolve_chat_titles(session, user.chats)
+    detail = ChatUserDetailResponse.model_validate(user)
+    detail.chats = [
+        chat.model_copy(update={"title": titles[chat.id]}) for chat in detail.chats
+    ]
+    return detail
 
 
 @router.patch("/{user_id}", response_model=ChatUserResponse)
