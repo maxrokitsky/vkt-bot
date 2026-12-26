@@ -9,6 +9,7 @@ from vkteams_client.types import Chat as ChatPayload
 from vkt_bot.db.repository import AsyncRepository
 from vkt_bot.utils.datetime import utcnow
 from vkt_bot.core.models import Chat, ChatMembership
+from vkt_bot.utils.links import normalize_invite_link
 
 
 class CreateChatSchema(BaseModel):
@@ -58,7 +59,7 @@ class ChatRepository(AsyncRepository[Chat, str, CreateChatSchema, Any]):
             "title": info.title,
             "about": info.about,
             "rules": info.rules,
-            "invite_link": info.inviteLink,
+            "invite_link": normalize_invite_link(info.inviteLink),
         }
         for field, value in fields.items():
             if value and getattr(chat, field) != value:

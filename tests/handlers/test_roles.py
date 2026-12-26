@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from vkt_bot.core.handlers.callback import DeleteRoleCallbackData
+from vkt_bot.core.models.chat import ChatMembership
+from vkt_bot.core.models.thread import Thread
 from vkt_bot.core.handlers.roles import (
     AssignRoleHandler,
     CreateRoleHandler,
@@ -26,7 +28,6 @@ from vkteams_client.types import (
 )
 
 from vkt_bot.core.models import Role, RoleAssignment
-from vkt_bot.core.repositories.chat import ChatMembershipRepository
 from vkt_bot.core.repositories.role import RoleRepository
 from vkt_bot.db.exceptions import NotFoundError
 
@@ -541,21 +542,32 @@ class TestNotifyRoleIsTagged:
         event = make_event("new_message", text="просто текст")
         assert NotifyRoleIsTaggedHandler.check(event, dispatcher) is False
 
-    async def test_forwards_message_to_role_members(
+    async def test_quotes_message_with_link_for_role_members(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
     ) -> None:
+        chat = await create_chat(session, "681869378@chat.agent", title="Тестовая группа")
+        chat.invite_link = "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
         role = await create_role(session, "devs")
         user = await create_chat_user(session, "u@example.com")
         await assign_role(session, user.id, role.id)
+        session.add(ChatMembership(chat_id=chat.id, user_id=user.id))
+        await session.commit()
 
-        event = make_event("new_message", text="Нужна помощь #devs")
+        event = make_event(
+            "new_message", msgId="7723655807409061994", text="Нужна помощь #devs"
+        )
         await NotifyRoleIsTaggedHandler.handle(event, dispatcher)
 
         (call,) = fake_bot.sent
         assert call.kwargs["chat_id"] == "u@example.com"
-        assert call.kwargs["forward_chat_id"] == "681869378@chat.agent"
-        assert call.kwargs["forward_msg_id"] == event.payload.msgId
+        assert "forward_chat_id" not in call.kwargs
         assert "Тестовая группа" in call.kwargs["text"]
+        assert "<blockquote>Нужна помощь #devs</blockquote>" in call.kwargs["text"]
+        assert call.kwargs["parse_mode"] == "HTML"
+        assert (
+            "https://myteam.mail.ru/message/v1/QW9MS2tlcFN5UjJmTzV0bzJ4QS83NzIzNjU1ODA3NDA5MDYxOTk0"
+            in call.kwargs["inline_keyboard_markup"]
+        )
 
     async def test_several_hashtags(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
@@ -610,18 +622,20 @@ class TestNotifyRoleIsTagged:
     async def test_works_in_thread(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
     ) -> None:
-        """У обсуждения свой ``chatId``, пересылка идёт из него."""
+        """В неизвестном треде шлём уведомление цитатой без пересылки."""
         role = await create_role(session, "devs")
         user = await create_chat_user(session, "u@example.com")
         await assign_role(session, user.id, role.id)
+        fake_bot.results["threads_subscribers_get"] = ThreadSubscribersResponse(ok=True)
 
         event = make_event("new_message_in_thread", text="Гляньте, #devs")
         await NotifyRoleIsTaggedHandler.handle(event, dispatcher)
 
         (call,) = fake_bot.sent
         assert call.kwargs["chat_id"] == "u@example.com"
-        assert call.kwargs["forward_chat_id"] == "2601@chat.agent"
-        assert call.kwargs["forward_msg_id"] == event.payload.msgId
+        assert "forward_chat_id" not in call.kwargs
+        assert "<blockquote>Гляньте, #devs</blockquote>" in call.kwargs["text"]
+        assert call.kwargs["parse_mode"] == "HTML"
 
     async def test_chat_without_title_is_not_named(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
@@ -656,62 +670,6 @@ class TestNotifyRoleIsTagged:
         (call,) = fake_bot.sent
         assert "Релиз 1.2" in call.kwargs["text"]
 
-    async def test_falls_back_to_text_when_forward_is_refused(
-        self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
-    ) -> None:
-        """Пересылка из обсуждения может не пройти — уведомление всё равно уходит."""
-        role = await create_role(session, "devs")
-        user = await create_chat_user(session, "u@example.com")
-        await assign_role(session, user.id, role.id)
-        await create_chat(session, "2601@chat.agent")
-        await ChatMembershipRepository(session).add("2601@chat.agent", user.id)
-        await session.commit()
-        fake_bot.results["send_text"] = MsgResponse(
-            ok=False, description="Forward is not allowed"
-        )
-        fake_bot.results["threads_subscribers_get"] = ThreadSubscribersResponse(ok=True)
-
-        await NotifyRoleIsTaggedHandler.handle(
-            make_event("new_message_in_thread", text="тест #devs"), dispatcher
-        )
-
-        forwarded, plain = fake_bot.sent
-        assert forwarded.kwargs["forward_chat_id"] == "2601@chat.agent"
-        assert "forward_chat_id" not in plain.kwargs
-        assert plain.kwargs["chat_id"] == "u@example.com"
-        assert "тест #devs" in plain.kwargs["text"]
-        assert "Иван Иванов" in plain.kwargs["text"]
-
-    async def test_no_fallback_when_forward_succeeds(
-        self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
-    ) -> None:
-        role = await create_role(session, "devs")
-        user = await create_chat_user(session, "u@example.com")
-        await assign_role(session, user.id, role.id)
-        fake_bot.results["send_text"] = MsgResponse(ok=True, msgId="1")
-
-        await NotifyRoleIsTaggedHandler.handle(
-            make_event("new_message", text="#devs"), dispatcher
-        )
-
-        assert len(fake_bot.sent) == 1
-
-    async def test_fallback_keeps_notification_when_message_has_no_text(
-        self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
-    ) -> None:
-        """Хештег есть, а тела нет — шлём хотя бы само уведомление."""
-        role = await create_role(session, "devs")
-        user = await create_chat_user(session, "u@example.com")
-        await assign_role(session, user.id, role.id)
-        fake_bot.results["send_text"] = MsgResponse(ok=False, description="nope")
-
-        await NotifyRoleIsTaggedHandler.handle(
-            make_event("new_message", text="#devs"), dispatcher
-        )
-
-        _, plain = fake_bot.sent
-        assert plain.kwargs["text"].startswith("Вас упомянули")
-
     async def test_body_is_hidden_from_outsiders(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
     ) -> None:
@@ -719,17 +677,20 @@ class TestNotifyRoleIsTagged:
 
         Проверка работает там, где состав известен, — в обычном чате.
         """
+        chat = await create_chat(session, "681869378@chat.agent", title="Тестовая группа")
+        chat.invite_link = "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
         role = await create_role(session, "devs")
         user = await create_chat_user(session, "outsider@example.com")
         await assign_role(session, user.id, role.id)
-        fake_bot.results["send_text"] = MsgResponse(ok=False, description="Bad request")
+        await session.commit()
 
         await NotifyRoleIsTaggedHandler.handle(
             make_event("new_message", text="секрет #devs"), dispatcher
         )
 
-        _, plain = fake_bot.sent
+        (plain,) = fake_bot.sent
         assert "секрет" not in plain.kwargs["text"]
+        assert "inline_keyboard_markup" not in plain.kwargs
 
     async def test_thread_check_failure_is_visible_in_logs(
         self,
@@ -748,7 +709,6 @@ class TestNotifyRoleIsTagged:
         user = await create_chat_user(session, "outsider@example.com")
         await assign_role(session, user.id, role.id)
         fake_bot.errors["threads_subscribers_get"] = TimeoutError("нет связи")
-        fake_bot.results["send_text"] = MsgResponse(ok=False, description="Bad request")
 
         with caplog.at_level(logging.WARNING, logger="vkt_bot.handlers.roles"):
             await NotifyRoleIsTaggedHandler.handle(
@@ -756,7 +716,7 @@ class TestNotifyRoleIsTagged:
             )
 
         assert "thread.check_failed" in caplog.text
-        _, plain = fake_bot.sent
+        (plain,) = fake_bot.sent
         assert "секрет" not in plain.kwargs["text"]
 
     async def test_refusal_other_than_not_a_thread_is_logged(
@@ -827,8 +787,8 @@ class TestNotifyRoleIsTagged:
             make_event("new_message_in_thread", text="тест #devs"), dispatcher
         )
 
-        _, plain = fake_bot.sent
-        assert "тест #devs" in plain.kwargs["text"]
+        (plain,) = fake_bot.sent
+        assert "<blockquote>тест #devs</blockquote>" in plain.kwargs["text"]
         assert "Иван Иванов" in plain.kwargs["text"]
 
     async def test_thread_check_asks_for_a_single_page(
@@ -846,3 +806,64 @@ class TestNotifyRoleIsTagged:
         (check,) = fake_bot.calls_of("threads_subscribers_get")
         assert check.arg(0, "thread_id") == "2601@chat.agent"
         assert check.kwargs["page_size"] == 1
+
+    async def test_known_thread_quotes_message_and_adds_link(
+        self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
+    ) -> None:
+        """Для известного треда шлём цитату реплики, группу и кнопку перехода."""
+        parent_id = "694348323@chat.agent"
+        thread_id = "2601@chat.agent"
+        root_msg_id = "7600337959082000423"
+
+        parent = await create_chat(session, parent_id, title="Команда")
+        parent.invite_link = "https://myteam.mail.ru/profile/AoLKkepSyR2fO5to2xA"
+        session.add(
+            Thread(
+                thread_id=thread_id,
+                parent_chat_id=parent_id,
+                root_msg_id=root_msg_id,
+            )
+        )
+        role = await create_role(session, "devs")
+        member = await create_chat_user(session, "member@example.com")
+        outsider = await create_chat_user(session, "outsider@example.com")
+        await assign_role(session, member.id, role.id)
+        await assign_role(session, outsider.id, role.id)
+        session.add(ChatMembership(chat_id=parent_id, user_id=member.id))
+        await session.commit()
+
+        await NotifyRoleIsTaggedHandler.handle(
+            make_event(
+                "new_message_in_thread",
+                msgId="7723643893169782792",
+                text="Гляньте, #devs",
+            ),
+            dispatcher,
+        )
+
+        # Лишний вызов threads/subscribers/get не нужен: тред уже известен.
+        assert fake_bot.calls_of("threads_subscribers_get") == []
+
+        by_user = {call.kwargs["chat_id"]: call for call in fake_bot.sent}
+        member_call = by_user[member.id]
+        assert 'в группе "Команда"' in member_call.kwargs["text"]
+        assert "<blockquote>Гляньте, #devs</blockquote>" in member_call.kwargs["text"]
+        assert member_call.kwargs["parse_mode"] == "HTML"
+        assert "forward_chat_id" not in member_call.kwargs
+        assert "forward_msg_id" not in member_call.kwargs
+        assert "https://myteam.mail.ru/message/v1/" in member_call.kwargs["inline_keyboard_markup"]
+
+        # Посторонний не получает ни текста реплики, ни пересылки корня, ни ссылки.
+        outsider_call = by_user[outsider.id]
+        assert 'в группе "Команда"' in outsider_call.kwargs["text"]
+        assert "Гляньте, #devs" not in outsider_call.kwargs["text"]
+        assert "forward_chat_id" not in outsider_call.kwargs
+        assert "inline_keyboard_markup" not in outsider_call.kwargs
+
+    def test_quoted_text_truncates_long_message(self) -> None:
+        long_body = "а" * 200 + " #devs"
+        event = make_event("new_message", text=long_body)
+
+        rendered = NotifyRoleIsTaggedHandler.quoted_text("Вас упомянули", event)
+
+        assert f"<blockquote>{'а' * 150}…</blockquote>" in rendered
