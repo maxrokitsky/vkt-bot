@@ -19,6 +19,7 @@ import uuid
 import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, Query, status
 
+from vkt_bot.core.chats import resolve_chat_titles
 from vkt_bot.core.models import Chat, ChatUser
 from vkt_bot.db.query import Query as DbQuery
 from vkt_bot.webapp.dependencies import CurrentUser, SessionDep, is_admin
@@ -111,9 +112,10 @@ async def names(session: SessionDep, rows: list[AgentSession]) -> tuple[dict, di
         await session.scalars(sa.select(ChatUser).where(ChatUser.id.in_(user_ids)))
     ).all()
     chats = (await session.scalars(sa.select(Chat).where(Chat.id.in_(chat_ids)))).all()
+    chat_titles = await resolve_chat_titles(session, chats)
     return (
         {user.id: user.display_name for user in users},
-        {chat.id: chat.title for chat in chats},
+        chat_titles,
     )
 
 
