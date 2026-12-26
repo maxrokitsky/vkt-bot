@@ -9,9 +9,15 @@ x-net: &net
   REDIS_URL: redis://redis:6379/0
 
 # Общее для процессов приложения: образ один, различаются командой.
+# Исходники монтируются с хоста (без затирания /app/.venv и /app/static),
+# чтобы правки подхватывались без пересборки образа.
 x-app: &app
   build: .
   env_file: .env
+  volumes:
+    - ./src:/app/src
+    - ./packages:/app/packages
+    - ./plugins:/app/plugins
   depends_on:
     postgres-db:
       condition: service_healthy
@@ -64,6 +70,32 @@ services:
       <<: *net
       SERVICE_NAME: vkt-bot
     command: ["uv", "run", "bot"]
+
+  server:
+    <<: *app
+    environment:
+      <<: *net
+      SERVICE_NAME: vkt-server
+    ports:
+      - "8765:8765"
+    # --reload подхватывает правки из смонтированных исходников на лету.
+    # --no-access-log — свою строку про запрос пишет RequestContextMiddleware с request_id.
+    command:
+      - uvicorn
+      - vkt_bot.webapp.app:create_app
+      - --factory
+      - --host
+      - "0.0.0.0"
+      - --port
+      - "8765"
+      - --reload
+      - --reload-dir
+      - /app/src
+      - --reload-dir
+      - /app/packages
+      - --reload-dir
+      - /app/plugins
+      - --no-access-log
 
   worker:
     <<: *app
