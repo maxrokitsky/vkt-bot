@@ -1,3 +1,4 @@
+from .api_log import ApiLog
 from .bot_settings import BotSettings
 from .chat import Chat, ChatMembership
 from .event import (
@@ -15,6 +16,7 @@ from .user import ChatUser
 from .webhook import Webhook
 
 __all__ = (
+    "ApiLog",
     "Role",
     "ChatUser",
     "Chat",

@@ -67,12 +67,15 @@ def bootstrap() -> None:
 
     # Действия бота становятся событиями: клиент сам в базу не ходит.
     from vkt_bot.app import bot
+    from vkt_bot.core.api_logs import record_api_log
     from vkt_bot.core.bot_events import record_bot_action
     from vkt_bot.core.messages import record_outgoing
 
     bot.event_sink = record_bot_action
     # Свои сообщения — в историю чата: в поток событий они не приходят.
     bot.message_sink = record_outgoing
+    # Сырые запросы и ответы VK Teams API — в журнал админки.
+    bot.api_log_sink = record_api_log
 
     for plugin in importlib.metadata.entry_points(group="vkt_bot.plugins"):
         module = plugin.load()

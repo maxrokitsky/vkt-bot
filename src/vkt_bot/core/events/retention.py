@@ -61,6 +61,7 @@ async def purge_once() -> None:
     позвал: следующая попытка будет завтра, и ждать её обеим незачем.
     """
     from vkt_bot.config import get_settings
+    from vkt_bot.core.api_logs import purge_old_api_logs
     from vkt_bot.core.messages import purge_history
 
     settings = get_settings()
@@ -87,6 +88,14 @@ async def purge_once() -> None:
             )
     except Exception:
         logger.exception("messages.purge_failed")
+    try:
+        api_days = settings.api_logs_retention_days
+        async with async_session() as session:
+            removed = await purge_old_api_logs(session, api_days)
+        if removed:
+            logger.info("api_logs.purged", removed=removed, older_than_days=api_days)
+    except Exception:
+        logger.exception("api_logs.purge_failed")
 
 
 async def run_retention_loop(interval: int = INTERVAL_SECONDS) -> None:

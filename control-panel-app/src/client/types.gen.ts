@@ -279,6 +279,66 @@ export type AgentUsageTotals = {
 }
 
 /**
+ * ApiLogResponse
+ *
+ * Одна запись о вызове VK Teams API.
+ */
+export type ApiLogResponse = {
+  /**
+   * Id
+   */
+  id: number
+  /**
+   * Ts
+   */
+  ts: string
+  /**
+   * Method
+   */
+  method: string
+  /**
+   * Path
+   */
+  path: string
+  /**
+   * Status Code
+   */
+  status_code: number | null
+  /**
+   * Ok
+   */
+  ok: boolean | null
+  /**
+   * Duration Ms
+   */
+  duration_ms: number
+  /**
+   * Request Params
+   */
+  request_params: {
+    [key: string]: unknown
+  } | null
+  /**
+   * Response Body
+   */
+  response_body: {
+    [key: string]: unknown
+  } | null
+  /**
+   * Response Text
+   */
+  response_text: string | null
+  /**
+   * Error
+   */
+  error: string | null
+  /**
+   * Trace Id
+   */
+  trace_id: string | null
+}
+
+/**
  * BotSettingsResponse
  *
  * Bot settings response schema.
@@ -526,6 +586,18 @@ export type ChatUserRoleResponse = {
    * Name
    */
   name: string
+}
+
+/**
+ * ClearApiLogsResponse
+ *
+ * Результат очистки журнала запросов к API.
+ */
+export type ClearApiLogsResponse = {
+  /**
+   * Deleted
+   */
+  deleted: number
 }
 
 /**
@@ -791,6 +863,34 @@ export type PaginatedAgentSessionsResponse = {
    * Items
    */
   items: Array<AgentSessionResponse>
+  /**
+   * Total
+   */
+  total: number
+  /**
+   * Page
+   */
+  page: number
+  /**
+   * Size
+   */
+  size: number
+  /**
+   * Pages
+   */
+  pages: number
+}
+
+/**
+ * PaginatedApiLogsResponse
+ *
+ * Постраничный ответ журнала запросов к API.
+ */
+export type PaginatedApiLogsResponse = {
+  /**
+   * Items
+   */
+  items: Array<ApiLogResponse>
   /**
    * Total
    */
@@ -2417,6 +2517,126 @@ export type GetEventApiEventsEventIdGetResponses = {
 
 export type GetEventApiEventsEventIdGetResponse =
   GetEventApiEventsEventIdGetResponses[keyof GetEventApiEventsEventIdGetResponses]
+
+export type ListApiLogPathsApiApiLogsPathsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/api-logs/paths'
+}
+
+export type ListApiLogPathsApiApiLogsPathsGetResponses = {
+  /**
+   * Response List Api Log Paths Api Api Logs Paths Get
+   *
+   * Successful Response
+   */
+  200: Array<string>
+}
+
+export type ListApiLogPathsApiApiLogsPathsGetResponse =
+  ListApiLogPathsApiApiLogsPathsGetResponses[keyof ListApiLogPathsApiApiLogsPathsGetResponses]
+
+export type DeleteApiLogsApiApiLogsDeleteData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/api-logs'
+}
+
+export type DeleteApiLogsApiApiLogsDeleteResponses = {
+  /**
+   * Successful Response
+   */
+  200: ClearApiLogsResponse
+}
+
+export type DeleteApiLogsApiApiLogsDeleteResponse =
+  DeleteApiLogsApiApiLogsDeleteResponses[keyof DeleteApiLogsApiApiLogsDeleteResponses]
+
+export type ListApiLogsApiApiLogsGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Page
+     */
+    page?: number
+    /**
+     * Size
+     */
+    size?: number
+    /**
+     * Path
+     */
+    path?: string | null
+    /**
+     * Method
+     */
+    method?: string | null
+    /**
+     * Ok
+     */
+    ok?: boolean | null
+    /**
+     * Search Query
+     */
+    search_query?: string | null
+  }
+  url: '/api/api-logs'
+}
+
+export type ListApiLogsApiApiLogsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ListApiLogsApiApiLogsGetError =
+  ListApiLogsApiApiLogsGetErrors[keyof ListApiLogsApiApiLogsGetErrors]
+
+export type ListApiLogsApiApiLogsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: PaginatedApiLogsResponse
+}
+
+export type ListApiLogsApiApiLogsGetResponse =
+  ListApiLogsApiApiLogsGetResponses[keyof ListApiLogsApiApiLogsGetResponses]
+
+export type GetApiLogApiApiLogsLogIdGetData = {
+  body?: never
+  path: {
+    /**
+     * Log Id
+     */
+    log_id: number
+  }
+  query?: never
+  url: '/api/api-logs/{log_id}'
+}
+
+export type GetApiLogApiApiLogsLogIdGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type GetApiLogApiApiLogsLogIdGetError =
+  GetApiLogApiApiLogsLogIdGetErrors[keyof GetApiLogApiApiLogsLogIdGetErrors]
+
+export type GetApiLogApiApiLogsLogIdGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: ApiLogResponse
+}
+
+export type GetApiLogApiApiLogsLogIdGetResponse =
+  GetApiLogApiApiLogsLogIdGetResponses[keyof GetApiLogApiApiLogsLogIdGetResponses]
 
 export type GetOverviewApiOverviewGetData = {
   body?: never

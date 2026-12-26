@@ -7,6 +7,7 @@ import {
   ScrollText,
   Settings,
   ShieldCheck,
+  Terminal,
   Users,
   Webhook,
 } from 'lucide-vue-next'
@@ -22,6 +23,7 @@ import ChatUserDetailView from '@/views/ChatUserDetailView.vue'
 import GitLabWebhooksView from '@/views/GitLabWebhooksView.vue'
 import BotSettingsView from '@/views/BotSettingsView.vue'
 import EventsView from '@/views/EventsView.vue'
+import ApiLogsView from '@/views/ApiLogsView.vue'
 import WebhooksView from '@/views/WebhooksView.vue'
 import AiSessionsView from '@/views/AiSessionsView.vue'
 import MainLayout from '@/layouts/MainLayout.vue'
@@ -192,6 +194,24 @@ const router = createRouter({
               order: 3,
               icon: Bot,
               keywords: ['ai', 'агент', 'токены', 'диалоги'],
+            },
+          },
+        },
+        {
+          path: 'api-logs',
+          name: 'api-logs',
+          component: ApiLogsView,
+          meta: {
+            title: 'Логи API',
+            description: 'Сырые запросы и ответы VK Teams Bot API',
+            width: 'wide',
+            requiresAuth: true,
+            requiresAdmin: true,
+            nav: {
+              group: 'admin',
+              order: 4,
+              icon: Terminal,
+              keywords: ['api', 'запросы', 'ответы', 'отладка', 'json'],
             },
           },
         },
