@@ -429,7 +429,7 @@ class TestChatMembersJoined:
 
         chat = await ChatRepository(session).get(CHAT_ID)
         assert chat.about == "Описание"
-        assert chat.invite_link == INVITE_LINK
+        assert chat.invite_link == "https://myteam.mail.ru/profile/AoLLi9QjQqY9G2FMXzA"
 
     async def test_roster_is_not_fetched_for_a_plain_user(
         self, dispatcher: Dispatcher, fake_bot: FakeBot, session: AsyncSession
