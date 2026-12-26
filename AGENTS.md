@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Руководство для ИИ-агентов по работе с кодовой базой этого репозитория.
 
 ## О проекте
 
@@ -9,17 +9,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Репозиторий — **uv workspace**:
 
-- `src/vkt_bot/` — само приложение: обработчики событий, БД, веб-API;
+- `src/vkt_bot/` — само приложение: обработчики событий, БД, веб-API, воркеры;
 - `packages/vkt-dispatcher/` — фреймворк: жизненный цикл бота, хендлеры,
   middleware, фильтры;
 - `packages/vkteams-client/` — асинхронный клиент VK Teams Bot API на aiohttp
   с pydantic-моделями;
 - `packages/vkt-agent/` — каркас ИИ-агента: зависимости инструментов,
   политика подтверждений, запуск сессии с лимитами;
-- `plugins/vkt-gitlab/` — плагин GitLab (уведомления о пайплайнах);
-- `plugins/vkt-ai/` — ИИ-агент (`/ai`), инструменты и фоновые сессии;
-- `control-panel-app/` — панель управления на Vue 3, свой `package.json` и
-  свой [CLAUDE.md](control-panel-app/CLAUDE.md).
+- `plugins/vkt_gitlab/` — плагин GitLab (уведомления о пайплайнах);
+- `plugins/vkt_ai/` — ИИ-агент (`/ai`), инструменты и фоновые сессии;
+- `control-panel-app/` — панель управления на Vue 3 («VKWS Бот»), свой
+  `package.json` и свой [AGENTS.md](control-panel-app/AGENTS.md).
 
 Спецификация API: <https://teams.vk.com/botapi/> (`api.yaml`, `schemas.json`,
 `params.json`, описания методов — в `lang_config_ru.json`). Это единственный
@@ -80,10 +80,10 @@ make migrate                                         # то же, что upgrade
 
 ```bash
 make export_schema    # openapi.json из приложения
-make generate_client  # export_schema + pnpm openapi-ts в control-panel-app
+make generate_client  # export_schema + pnpm openapi-ts + prettier в control-panel-app
 ```
 
-База для разработки: `docker-compose up postgres-db` (порт 16432→5432).
+База для разработки: `docker compose up -d postgres-db` (порт 16432→5432).
 
 ## Тесты
 
@@ -126,7 +126,7 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 - `factories.py` — загрузка событий из `tests/fixtures/events/*.json` и
   фабрики моделей;
 - разделы: `client/`, `dispatcher/`, `db/`, `webapp/`, `handlers/`,
-  `plugins/`, `core/`, `agent/`, `utils/`.
+  `plugins/`, `core/`, `agent/`, `worker/`, `utils/`.
 
 Сети в тестах агента нет: `TestModel` отвечает заглушкой, `FunctionModel`
 играет сценарий вызовов. `FunctionModel` без `stream_function` стрим не
@@ -144,22 +144,18 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   `create_session_factory(url)` собирает движок и фабрику вручную.
 - Миграции принимают DSN из `ALEMBIC_DB_URL` (иначе берут `settings.db_url`).
 
-### Покрытие и известные дефекты
+### Покрытие
 
-Порог — 70% (`--cov-fail-under=70`), фактическое покрытие ~97%. Coverage
+Порог — 70% (`--cov-fail-under=70`), фактическое покрытие ~96%. Coverage
 настроен с `concurrency = ["thread", "greenlet"]`: без этого трассировка
 теряется внутри корутин, которые ходят в БД через greenlet SQLAlchemy.
-
-Строгие `xfail` фиксируют сломанное поведение и позеленеют после починки:
-11 фильтров в `vkt_dispatcher.filters` читают несуществующий `event.data`
-(ROADMAP 3.1).
 
 ## CI
 
 `.github/workflows/`: `lint.yml` (`ruff check .` и `ruff format --check .`),
 `test.yml` (`uv run pytest` с PostgreSQL в service-контейнере), `build.yml`.
-Тайпчекера нет — ошибки сигнатур вроде «неизвестный именованный аргумент»
-ловятся только тестами.
+Тайпчекера в Python нет — ошибки сигнатур вроде «неизвестный именованный
+аргумент» ловятся только тестами.
 
 ## Архитектура
 
@@ -186,7 +182,7 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 Фильтры из `vkt_dispatcher.filters` комбинируются операторами `&`, `|`, `~` —
 например `Filter.command & Filter.private`.
 
-### Учёт чатов (`core/handlers/chats.py`)
+### Учёт чатов (`core/handlers/chats.py`, `core/chats.py`)
 
 - Чат записывается, как только бота в него добавили (`newChatMembers`), и
   дополнительно на первом сообщении (`CreateChatMiddleware`) — для чатов, куда
@@ -202,6 +198,9 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   не создаёт). Второй — `chats/getInfo` (см. ниже), он же закрывает случай
   «участник пришёл из `chats/getMembers`, где только голые id». Пустое
   значение никогда не затирает известное.
+- Для личных чатов (`type == "private"`) в событиях нет названия — отображаемое
+  имя собеседника резолвится через `core/chats.py` (используется в `/api/chats`,
+  `/api/chat-users` и `vkt_ai`).
 - Боты — обычные участники с `ChatUser.is_bot = True`. Флаг ставится из
   события (там боты приходят отдельным типом) и из `chats/getInfo` (поле
   `isBot`). Снятым флаг не бывает: у человека `isBot` не приходит вовсе, и
@@ -212,7 +211,7 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 `chats/getInfo` — единственный способ узнать что-либо о людях и чатах помимо
 событий. Метод есть в спеке, но **поле `photo` в ней не описано** (оно
 объявлено только у схемы `bot`, и то `self/get` его не отдаёт). Проверено на
-живом стенде 2026-09-11:
+живом стенде:
 
 - по `userId` **любого** участника группы приходит `private` с именем,
   фамилией, ником, `about`, `language` и `photo` — даже если бот с человеком
@@ -249,7 +248,7 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 пишем в новой. Держать соединение из пула на время пятидесяти запросов
 нельзя.
 
-### Обсуждения — threads (`core/threads.py`, `core/handlers/threads.py`)
+### Обсуждения — threads (`core/threads.py`, `core/handlers/threads.py`, `utils/links.py`)
 
 - У обсуждения собственный `chatId`, отдельных типов событий нет: сообщение
   из треда приходит обычным `newMessage` с `chatId` треда. Отправка в тред —
@@ -258,18 +257,21 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   пример `2601@chat.agent`, но живой тред получился `693938330@chat.agent`
   при родителе `694348323@chat.agent`. Определять тред регекспом по id
   нельзя; единственная проверка — `threads/subscribers/get`, который для
-  обычного чата отказывает с `Incorrect threadId` (`core/handlers/roles.py`,
-  `thread_subscribers`). Проверка стоит запроса к API, поэтому фильтром
-  уровня диспетчера её делать не стоит.
-- **`threads/add` работает как get-or-create** (проверено 2026-09-10): три
-  вызова на одном `(chatId, msgId)` вернули один и тот же `threadId`, без
-  ошибок и дублей. Это единственный способ узнать id уже существующего
-  обсуждения: в событиях ссылки на тред нет, метода вроде `threads/get` в
-  спеке тоже. Обратная сторона — вызов не только читает: у сообщения без
-  обсуждения он его создаст. Обёртка — `core.threads.get_or_create_thread`.
-  Отсюда же вывод: соответствие «сообщение → тред» хранить у себя не надо,
-  достаточно `msgId` сообщения-якоря. Вложенных обсуждений нет — с `chatId`
-  треда метод отвечает `Bad request`.
+  обычного чата отказывает с `Incorrect threadId` (`core/threads.py`,
+  `is_thread`). Проверка стоит запроса к API, поэтому фильтром уровня
+  диспетчера её делать не стоит.
+- **`threads/add` работает как get-or-create**: повторный вызов на одном
+  `(chatId, msgId)` возвращает один и тот же `threadId`, без ошибок и дублей.
+  Обёртка — `core.threads.get_or_create_thread`, а `ensure_thread_for_message`
+  дополнительно сохраняет связь `(thread_id, parent_chat_id, root_msg_id)` в
+  таблицу `threads` (`core/models/thread.py`, `ThreadRepository.remember`).
+  Вложенных обсуждений нет — с `chatId` треда метод отвечает `Bad request`.
+- **Прямые ссылки на сообщения и треды (`utils/links.py`)**: в `inviteLink`
+  API часто отдаёт legacy-домен `icq.com`, поэтому `normalize_invite_link`
+  приводит его к `https://myteam.mail.ru/profile/<stamp>`. Диплинк в сообщение
+  строится как `https://<host>/message/v1/<base64(stamp/msg_id)>`, а в
+  сообщение внутри обсуждения — `stamp/root_msg_id/msg_id` (когда известны
+  родительский чат и `root_msg_id` из таблицы `threads`).
 - События из треда доходят только подписчикам. Поэтому при добавлении бота в
   чат (`ChatMembersJoinedHandler`) вызывается `threads/autosubscribe` с
   `withExisting=true` — подписка и на будущие, и на существующие обсуждения.
@@ -278,41 +280,22 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   отдельного чата — командой `/subscribethreads off` (админ). Обратно
   включается `/subscribethreads` — она же нужна для чатов, где бот сидел ещё
   до появления автоподписки.
-- Призыв по роли (`#роль`) работает в обсуждениях без отдельного кода:
-  обработчик ловит любой `newMessage`. У чата-треда в событии `title` пустой,
-  поэтому название берётся из события, затем из таблицы `chats`, а если его
-  нет нигде — пишем «Вас упомянули» без имени чата.
-- **Пересылка сообщений из треда API не поддерживается** — проверено на живом
-  стенде 2026-09-09: `forwardChatId` с id треда даёт `Bad request` при
-  пересылке в личку, в родительский чат и в сам тред, для сообщений и в чужом,
-  и в собственноручно созданном треде. `forwardChatId` родителя с `msgId` из
-  треда — `msgId not found`. Из обычного чата пересылка работает.
-  `replyMsgId` внутри треда — тоже `Bad request`. У треда работают только
-  `messages/sendText` (включая упоминания `@[user_id]`) и группа `threads/*`;
-  `chats/getInfo` и `chats/getMembers` недоступны.
-- Поэтому `NotifyRoleIsTaggedHandler` сначала пробует пересылку (в обычных
-  чатах она проходит), а на отказ отправляет второе сообщение — уведомление
-  плюс автор и текст исходного сообщения.
-- Текст в это второе сообщение попадает не всем: роль глобальна, и её
-  носитель может не состоять в чате-источнике. Для обычного чата состав
-  берётся из `chat_memberships`, и посторонний получает уведомление без
-  текста. **В обсуждении проверять нечем**, поэтому текст уходит всем
-  носителям роли. Подписчики треда для этого не годятся: подписка опт-ин
-  (`threads/subscribers/get` отдаёт бота и тех, кто в обсуждение уже влез),
-  а читать тред может любой участник родительского чата — сверка с этим
-  списком отказывала почти всем. Родительский чат по треду не узнать:
-  ссылки на него нет ни в событии, ни в API.
-- Тред от обычного чата отличает `NotifyRoleIsTaggedHandler.is_thread`:
-  `threads/subscribers/get` с `pageSize=1` — нужен только факт, а не список.
-  Отказ `Incorrect threadId` ожидаем (через проверку идёт каждое сообщение
-  обычного чата) и пишется в debug, любой другой — в warning. При сбое
-  считаем чат обычным: проверка по членству строже.
+- **Пересылка сообщений из треда API не поддерживается**: `forwardChatId` с id
+  треда даёт `Bad request`; `replyMsgId` внутри треда — тоже `Bad request`.
+  У треда работают только `messages/sendText` (включая упоминания `@[user_id]`)
+  и группа `threads/*`; `chats/getInfo` и `chats/getMembers` недоступны.
+- Призыв по роли (`#роль`, `NotifyRoleIsTaggedHandler` в `core/handlers/roles.py`)
+  работает и в чатах, и в обсуждениях: формирует уведомление с контекстом,
+  цитатой (при наличии доступа) и прямой ссылкой на сообщение/тред (если
+  известен `invite_link` чата или родительского чата из таблицы `threads`).
+  В обычных чатах также пробуется пересылка; для посторонних (не состоящих в
+  чате-источнике) текст исходного сообщения не раскрывается. В обсуждении без
+  известного родительского чата состав проверить нечем — `threads/subscribers/get`
+  отдаёт только подписанных, а не всех участников родителя.
 - Клиент: `threads_add`, `threads_autosubscribe`, `threads_subscribers_get`
   и `iter_thread_subscribers` (автопагинация по `cursor`).
 - В спеке у тредов ровно три метода (`add`, `autosubscribe`,
   `subscribers/get`), и `threadId` возвращает только `threads/add`.
-  Корневой `api.yaml` обновлён 2026-09-10 отсюда:
-  `https://teams.vk.com/botapi/{api.yaml,schemas.json,params.json,lang_config_ru.json}`.
 
 ### История сообщений (`core/messages.py`, таблица `messages`)
 
@@ -348,10 +331,10 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   `[голосовое сообщение]`, `[переслано от Пётр Петров: …]`. Упоминания не
   дублируются: они и так видны в тексте как `@[id]`.
 
-### ИИ-агент (`packages/vkt-agent`, `plugins/vkt-ai`)
+### ИИ-агент (`packages/vkt-agent`, `plugins/vkt_ai`)
 
-`/ai вопрос` — агент отвечает текстом или ходит инструментами. Разбор и
-решения — в [AGENT.md](AGENT.md).
+`/ai вопрос` — агент отвечает текстом или ходит инструментами. Подробный разбор
+и проектные решения — в [AGENT.md](AGENT.md).
 
 - **Слоёв два.** `pydantic-ai` отвечает за диалект вызова инструментов у
   провайдера; `vkt-agent` — за то, чего у библиотеки нет: права актора,
@@ -426,9 +409,9 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   опознаётся по `userId` из части `parts` (точный источник — в разметке
   `format.mention` его нет), а разметка и текст (`@[id]`, `@nick`)
   остаются запасными: части нет, когда ник печатают руками.
-  Совпадение по целому слову:
-  у бота имя «Бот», и участник «Боталов» иначе считался бы обращением.
-  Ботам не отвечаем никогда — два бота устроили бы вечную переписку.
+  Совпадение по целому слову: у бота имя «Бот», и участник «Боталов»
+  иначе считался бы обращением. Ботам не отвечаем никогда — два бота
+  устроили бы вечную переписку.
 - **Ответ на сообщение бота — такое же обращение** (`vkt_ai/quotes.py`,
   выключатель `AI_REPLY_ON_REPLY`). Кому отвечают, видно по `sender.userId`
   цитаты, а не по типу отправителя: соседний бот в том же чате не наш.
@@ -458,23 +441,26 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 - `payload.mentions` — единственный источник `userId` у упоминания:
   разметка `format.mention` несёт только смещение и длину.
 - `payload.files` и `parts_of(kind, model)` — остальное по типам.
-- До 3.1 поля не было вовсе, и 11 фильтров читали `event.data` — словарь
-  из старой версии клиента. Тесты на них лежали строгими `xfail`.
 
-### Ответы API
+### Ответы API и журнал запросов (`core/api_logs.py`, таблица `api_logs`)
 
-`send_text`, `edit_text` и `send_file` возвращают `MsgResponse`. При
-`ok: false` исключения нет — есть `description` с причиной и запись уровня
-ERROR в лог. Раньше `ok` не проверялся вовсе, и отказ выглядел в логах как
-успешная отправка: сообщение «отправлено», а до адресата не дошло. Причины
-отказов ищите в логгере `vkteams_client.send_message`.
+- `send_text`, `edit_text` и `send_file` возвращают `MsgResponse`. При
+  `ok: false` исключения нет — есть `description` с причиной и запись уровня
+  ERROR в лог. Причины отказов — в логгере `vkteams_client.send_message`.
+- **Журнал сырых запросов VK Teams API**: `vkteams_client` в базу не ходит —
+  `bootstrap()` вешает `record_api_log` на `bot.api_log_sink`. Записываются
+  HTTP-метод, путь, статус, `ok`, длительность, параметры (с маскированием
+  токенов/секретов), тело ответа, ошибка и `trace_id` из `structlog.contextvars`.
+- Просмотр и очистка — только для админов: `/api/api-logs`, `/api/api-logs/paths`,
+  `/api/api-logs/{id}`, `DELETE /api/api-logs` и раздел «Логи API» в панели.
+- Очистка старых записей идёт в общей суточной задаче (`core/events/retention.py`)
+  по `API_LOGS_RETENTION_DAYS` (по умолчанию 7 дней; `0` выключает).
 
 ### Очередь задач (`src/vkt_bot/worker/`, taskiq + Redis)
 
 Сессия агента — вызов модели на десятки секунд, а `Dispatcher.trigger` ждёт
 закрытия `TaskGroup`: работа внутри хендлера останавливает опрос событий
-**для всех чатов**. Раньше плагин обходил это сам — `vkt_ai.tasks.spawn`
-клал корутину в `asyncio.create_task` рядом с опросом. Теперь это очередь.
+**для всех чатов**. Поэтому тяжёлые задачи уходят в очередь.
 
 - **Процессов четыре.** `bot` опрашивает события и только **ставит** задачи;
   `worker` их выполняет; `scheduler` рассылает по расписанию; `server`
@@ -489,10 +475,10 @@ ERROR в лог. Раньше `ok` не проверялся вовсе, и от
   и воркер уходил в перезапуск каждые пять секунд. Взамен — TCP-keepalive и
   `health_check_interval`. Закреплено тестом.
 - **Без `REDIS_URL` собирается `InMemoryBroker`**, и `kiq()` заводит
-  `asyncio`-задачу в текущем процессе — ровно то, что делал `spawn`. Поэтому
-  `uv run bot` без Redis работает как раньше. Это режим разработки и тестов,
-  а не запасной путь для прода, поэтому он громкий: `broker.in_memory` с
-  уровнем WARNING в первой же строке.
+  `asyncio`-задачу в текущем процессе. Поэтому `uv run bot` без Redis
+  работает как раньше. Это режим разработки и тестов, а не запасной путь для
+  прода, поэтому он громкий: `broker.in_memory` с уровнем WARNING в первой же
+  строке.
 - **Задачи объявляются декоратором на импорте**, поэтому воркер узнаёт о них
   только через `bootstrap()` — тот импортирует `install()` каждого плагина.
   Из-за этого `bootstrap()` стоит на уровне модуля `worker/app.py`, а не в
@@ -504,8 +490,9 @@ ERROR в лог. Раньше `ok` не проверялся вовсе, и от
   модели — это второй ответ в чат и второй счёт за токены.
 - **`bot` в воркере свой**, со своей `aiohttp`-сессией: клиента задача берёт
   из `vkt_bot.app` внутри функции, а не импортом на уровне модуля. И
-  `bootstrap()` обязан выставить там `event_sink`/`message_sink` — иначе
-  ответы агента перестанут попадать в историю чата и в журнал.
+  `bootstrap()` обязан выставить там `event_sink`, `message_sink` и
+  `api_log_sink` — иначе ответы агента перестанут попадать в историю чата и
+  журналы.
 - **Аргументы едут через JSON.** `SessionRequest.as_payload()` приводит
   `uuid` к строке руками: taskiq гонит аргумент через `json.dumps`, а тот на
   `UUID` падает — причём внутри `kiq()`, то есть в хендлере. Обратно —
@@ -514,11 +501,8 @@ ERROR в лог. Раньше `ok` не проверялся вовсе, и от
 - **`trace_id` едет полем запроса**, а не контекстом: связь «событие в чате →
   строка в панели → лог воркера» иначе рвётся на границе процессов.
 - **Суточные чистки — cron-задачи** (`vkt_bot.retention` в 03:10 UTC,
-  `vkt_ai.purge_sessions` в 03:40). Раньше это был `asyncio.sleep(24h)` в
-  процессе бота: отсчёт начинался заново при каждом перезапуске, и на
-  стенде, где бота перезапускают чаще раза в сутки, уборка не случалась
-  никогда. Старый цикл остаётся только в режиме без Redis
-  (`worker/local_retention()`), иначе одно и то же удалялось бы дважды.
+  `vkt_ai.purge_sessions` в 03:40). Старый цикл (`worker/local_retention()`)
+  остаётся только в режиме без Redis, иначе одно и то же удалялось бы дважды.
 - **Планировщик строго в одном экземпляре**: второй запустит каждую чистку
   повторно.
 - В тестах брокер выбирается тем же способом — пустой `REDIS_URL` в
@@ -560,7 +544,8 @@ SQLAlchemy 2.0 (async), три слоя:
 
 ### Веб-приложение (`src/vkt_bot/webapp/`)
 
-FastAPI. `app.py` собирает роутеры, `api/` — эндпоинты, `schemas/` — pydantic,
+FastAPI. `app.py` собирает роутеры и отдаёт собранный SPA из `/app/static` с
+fallback на `index.html`, `api/` — эндпоинты, `schemas/` — pydantic,
 `dependencies.py` — внедрение зависимостей. Документация на `/docs` и `/redoc`.
 
 Из неочевидного:
@@ -581,7 +566,8 @@ FastAPI. `app.py` собирает роутеры, `api/` — эндпоинты
   одной строкой стояло бы «3».
 - Состав чата — это `GET /api/chat-users?chat_id=...`: фильтр идёт через
   `chat_memberships`, поэтому ушедшие из списка исчезают, хотя их строки
-  `ChatUser` остаются.
+  `ChatUser` остаются. Поддерживаются также фильтры `is_admin` и `is_bot`.
+- `api/api_logs.py` — журнал сырых запросов к VK Teams API (только для админов).
 - `api/ai.py` (плагин) — диалоги с агентом и расход токенов. Админ видит
   всё, обычный участник — только свои сессии: вопрос к агенту говорит о
   человеке не меньше, чем ответ. Автоконтекст из сообщений вырезается
@@ -625,10 +611,11 @@ FastAPI. `app.py` собирает роутеры, `api/` — эндпоинты
   то же, что отдаёт API.
 - Модель называется `EventRecord`, а не `Event`, — иначе путалась бы с
   событием VK Teams в тех же модулях.
-- Чистка: раз в сутки фоновая задача (`core/events/retention.py`,
-  запускается из `main.main`) удаляет рутинные события старше
-  `EVENTS_RETENTION_DAYS`. Предупреждения и ошибки не удаляются никогда —
-  именно их ищут, разбирая старый инцидент; `0` выключает чистку.
+- Чистка: раз в сутки фоновая задача (`core/events/retention.py`) удаляет
+  рутинные события старше `EVENTS_RETENTION_DAYS`, историю сообщений старше
+  `MESSAGES_RETENTION_DAYS` (и сверх `MESSAGES_MAX_PER_CHAT`) и сырые логи API
+  старше `API_LOGS_RETENTION_DAYS`. Предупреждения и ошибки в `events` не
+  удаляются никогда; `0` выключает чистку соответствующей таблицы.
 - Доступ: `/api/events` админу отдаёт всё, обычному участнику — события его
   чатов (`VisibleToUser`, подзапросом, иначе `total` в пагинации врёт) и без
   текстов сообщений (`TEXT_FIELDS`). `/api/chats/{id}/events` — лента чата,
@@ -651,14 +638,15 @@ FastAPI. `app.py` собирает роутеры, `api/` — эндпоинты
 
 ### Конфигурация (`.env`, pydantic-settings)
 
-Обязательно: `BOT_TOKEN`, `DB_URL` (DSN PostgreSQL), `LOGGING` (уровень).
+Обязательно: `BOT_TOKEN`, `DB_URL` (DSN PostgreSQL), `LOGGING` (уровень),
+`SECRET_KEY` (для JWT веб-API).
 
-Необязательно: `OWNER_ID`, `SECRET_KEY` (нужен для JWT веб-API),
-`PUBLIC_URL`, `SENTRY_DSN`, `ACCESS_TOKEN_EXPIRE_MINUTES` (по умолчанию
-8 дней), `LOG_FILE`, `LOG_FORMAT`, `LOG_LEVELS`, `ENV`, `SERVICE_NAME`,
-`EVENTS_RETENTION_DAYS` (90), `MESSAGES_RETENTION_DAYS` (30),
-`MESSAGES_MAX_PER_CHAT` (10000), `MAX_FILE_SIZE` и `ALLOWED_FILE_TYPES`
-(50 МБ и белый список MIME по умолчанию).
+Необязательно: `OWNER_ID`, `PUBLIC_URL`, `SENTRY_DSN`,
+`ACCESS_TOKEN_EXPIRE_MINUTES` (по умолчанию 8 дней), `LOG_FILE`, `LOG_FORMAT`,
+`LOG_LEVELS`, `ENV`, `SERVICE_NAME`, `EVENTS_RETENTION_DAYS` (90),
+`MESSAGES_RETENTION_DAYS` (30), `MESSAGES_MAX_PER_CHAT` (10000),
+`API_LOGS_RETENTION_DAYS` (7), `MAX_FILE_SIZE` и `ALLOWED_FILE_TYPES` (50 МБ и
+белый список MIME по умолчанию).
 
 Очередь: `REDIS_URL` (пусто — задачи исполняются в процессе бота) и
 `TASK_QUEUE` (`vkt-bot-tasks`). Имя списка отдельной настройкой, потому что
@@ -671,8 +659,10 @@ stage и prod обычно делят один инстанс Redis, а пере
 по умолчанию выключен): `AI_ENABLED`, `AI_BASE_URL`
 (`https://openrouter.ai/api/v1`), `AI_API_KEY`, `AI_MODEL`,
 `AI_MAX_STEPS` (8), `AI_TIMEOUT_SECONDS` (120), `AI_MAX_CONCURRENT` (3),
-`AI_DAILY_TOKEN_BUDGET` (200000), `AI_CONTEXT_MESSAGES` (20),
-`AI_CONTEXT_CHARS` (8000), `AI_RETENTION_DAYS` (30).
+`AI_DAILY_TOKEN_BUDGET` (200000), `AI_REPLY_ON_MENTION` (true),
+`AI_REPLY_ON_REPLY` (true), `AI_REPLY_IN_PRIVATE` (false),
+`AI_CONTEXT_MESSAGES` (20), `AI_CONTEXT_CHARS` (8000),
+`AI_RETENTION_DAYS` (30).
 
 ### Логи
 
@@ -722,7 +712,7 @@ structlog поверх stdlib, настройка — `src/vkt_bot/logging_setup
 `src/vkt_bot/main.py` (`start_bot`, `start_server`, `shell`),
 `src/vkt_bot/app.py` (глобальные `bot` и `dispatcher`),
 `src/vkt_bot/bootstrap.py` (`check_settings()` и `bootstrap()`: логи, Sentry,
-модели, хендлеры, плагины — общая часть всех процессов),
+модели, хендлеры, плагины, синки клиента — общая часть всех процессов),
 `src/vkt_bot/worker/app.py` (цель для `taskiq worker` и `taskiq scheduler`),
 `src/vkt_bot/__init__.py` (`setup()` — обёртка `bootstrap()` + `install_api()`
 для `create_app()`).
@@ -743,10 +733,12 @@ structlog поверх stdlib, настройка — `src/vkt_bot/logging_setup
 
 ## Развёртывание
 
-`Dockerfile` и `docker-compose.yaml`; сборка через uv с `--all-packages`
-(монорепозиторий). PostgreSQL на 16432→5432, Redis на 16379→6379. Образ
-один, процессы различаются командой: `bot`, `worker`, `scheduler`. Фронтенд
-собирается в статику через `pnpm build`.
+`Dockerfile` (мультистейдж: сборка Vue SPA в `control-panel-app/dist` →
+`/app/static` и Python-бэкенд через `uv sync --locked --no-dev --all-packages`)
+и `docker-compose.yaml`. PostgreSQL на 16432→5432, Redis на `127.0.0.1:16379`→6379.
+Образ один, процессы различаются командой: `bot`, `server` (`uvicorn --reload`),
+`worker`, `scheduler`. В compose исходники (`src/`, `packages/`, `plugins/`)
+монтируются с хоста, не затирая `/app/.venv` и `/app/static`.
 
 Адреса БД и Redis внутри сети задаёт якорь `x-net` в compose: в `.env` они
 указывают на проброшенные порты — для процессов, запущенных на хосте.

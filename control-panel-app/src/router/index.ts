@@ -251,4 +251,14 @@ router.beforeEach(async (to) => {
   return true
 })
 
+const APP_TITLE = 'VKWS Бот'
+
+router.afterEach((to) => {
+  if (to.name === 'dashboard' || !to.meta.title) {
+    document.title = APP_TITLE
+  } else {
+    document.title = `${to.meta.title} | ${APP_TITLE}`
+  }
+})
+
 export default router
