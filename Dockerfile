@@ -3,7 +3,7 @@ FROM node:22-alpine AS frontend
 WORKDIR /app/control-panel-app
 
 COPY control-panel-app/package.json control-panel-app/pnpm-lock.yaml ./
-RUN corepack enable pnpm && pnpm install --frozen-lockfile
+RUN corepack enable pnpm && pnpm install --frozen-lockfile --ignore-scripts
 
 COPY control-panel-app/ .
 RUN pnpm run build-only
