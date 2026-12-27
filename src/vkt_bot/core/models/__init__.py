@@ -10,6 +10,7 @@ from .event import (
 )
 from .login_history import LoginHistory
 from .login_token import LoginToken
+from .menu_session import MenuSession
 from .message import Message
 from .role import Role, RoleAssignment, RoleManager
 from .thread import Thread
@@ -32,6 +33,7 @@ __all__ = (
     "EntityType",
     "LoginToken",
     "LoginHistory",
+    "MenuSession",
     "Message",
     "Thread",
     "Webhook",

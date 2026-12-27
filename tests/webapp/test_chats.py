@@ -594,6 +594,33 @@ class TestPrivateChatTitle:
 
         assert body["items"][0]["title"] == "Иван Петров"
 
+    async def test_list_excludes_threads_but_keeps_private_and_groups(
+        self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
+    ) -> None:
+        import datetime
+
+        from vkt_bot.core.models.thread import Thread
+
+        await create_chat(session, "group@chat.agent", title="Команда")
+        await create_chat(session, "thread1@chat.agent", title=None)
+        cached_thread = await create_chat(session, "thread2@chat.agent", title=None)
+        cached_thread.info_updated_at = datetime.datetime.now(datetime.UTC)
+        private = await create_chat(session, "dm@example.com", chat_type="private")
+        private.info_updated_at = datetime.datetime.now(datetime.UTC)
+        session.add(
+            Thread(
+                thread_id="thread1@chat.agent",
+                parent_chat_id="group@chat.agent",
+                root_msg_id="1",
+            )
+        )
+        await session.commit()
+
+        body = (await client.get("/api/chats", headers=auth_headers(user.id))).json()
+        ids = {item["id"] for item in body["items"]}
+        assert ids == {"group@chat.agent", "dm@example.com"}
+        assert body["total"] == 2
+
     async def test_list_falls_back_to_chat_id_without_user_record(
         self, client: httpx.AsyncClient, session: AsyncSession, user: ChatUser
     ) -> None:

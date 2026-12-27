@@ -96,6 +96,16 @@ async def purge_once() -> None:
             logger.info("api_logs.purged", removed=removed, older_than_days=api_days)
     except Exception:
         logger.exception("api_logs.purge_failed")
+    try:
+        from vkt_bot.core.repositories.menu_session import MenuSessionRepository
+
+        async with async_session() as session:
+            removed = await MenuSessionRepository(session).delete_expired()
+            await session.commit()
+        if removed:
+            logger.info("menu_sessions.purged", removed=removed)
+    except Exception:
+        logger.exception("menu_sessions.purge_failed")
 
 
 async def run_retention_loop(interval: int = INTERVAL_SECONDS) -> None:

@@ -188,8 +188,13 @@ class CommandHandler(MessageHandler):
         middlewares: Sequence[Middleware] | None = None,
     ) -> None:
         """__init__."""
+        extra_filters = filters if filters is not None else self.filters
         super().__init__(
-            filters=Filter.command if filters is None else Filter.command & filters,
+            filters=(
+                Filter.command
+                if extra_filters is None
+                else Filter.command & extra_filters
+            ),
             callback=callback,
             middlewares=middlewares,
         )

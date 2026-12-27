@@ -84,6 +84,7 @@ class Parts(StrEnum):
     VOICE = "voice"
     FORWARD = "forward"
     REPLY = "reply"
+    INLINE_KEYBOARD_MARKUP = "inlineKeyboardMarkup"
 
 
 @unique

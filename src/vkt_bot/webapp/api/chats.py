@@ -5,7 +5,7 @@ import sqlalchemy as sa
 from fastapi import APIRouter, HTTPException, status
 
 from vkt_bot.app import bot
-from vkt_bot.core.chats import resolve_chat_titles
+from vkt_bot.core.chats import not_a_thread_condition, resolve_chat_titles
 from vkt_bot.core.models import Chat, ChatMembership, ChatUser, Webhook
 from vkt_bot.core.queries.chat import ChatSearchQuery
 from vkt_bot.core.repositories.chat import ChatRepository
@@ -52,13 +52,16 @@ async def list_chats(
     """List all chats with pagination. Optional search by title or id."""
     search_query = ChatSearchQuery(search=search)
 
-    # Get total count
-    count_stmt = search_query.apply(sa.select(sa.func.count()).select_from(Chat))
+    # Get total count (excluding threads)
+    not_a_thread = not_a_thread_condition()
+    count_stmt = search_query.apply(
+        sa.select(sa.func.count()).select_from(Chat).where(not_a_thread)
+    )
     total = await session.scalar(count_stmt) or 0
 
     # Get paginated chats
     stmt = (
-        search_query.apply(sa.select(Chat))
+        search_query.apply(sa.select(Chat).where(not_a_thread))
         .order_by(Chat.title, Chat.id)
         .offset((page - 1) * size)
         .limit(size)

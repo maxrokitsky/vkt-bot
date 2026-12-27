@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from vkteams_client.types import CallbackQueryEvent, NewMessageEvent
 
-from vkteams_client.enums import Parts, PayLoadFileType
+from vkteams_client.enums import ChatType, Parts, PayLoadFileType
 
 if TYPE_CHECKING:
     from vkteams_client.types import Event, NewMessagePayload
@@ -332,11 +332,35 @@ class CallbackDataRegexpFilter(FilterBase):
         return bool(data and self.pattern.search(data))
 
 
+class ChatTypeFilter(FilterBase):
+    """Фильтр по типу чата: личный, группа или канал.
+
+    Работает и для входящих сообщений (``NewMessageEvent``), и для нажатий
+    кнопок (``CallbackQueryEvent``).
+    """
+
+    chat_type: ChatType
+
+    def __init__(self, chat_type: ChatType) -> None:
+        super().__init__()
+        self.chat_type = chat_type
+
+    def filter(self, event: Event) -> bool:
+        if isinstance(event, NewMessageEvent):
+            return event.payload.chat.type is self.chat_type
+        if isinstance(event, CallbackQueryEvent):
+            return event.payload.message.chat.type is self.chat_type
+        return False
+
+
 class Filter:
     """Filter."""
 
     message = MessageFilter()
     command = CommandFilter()
+    private = ChatTypeFilter(ChatType.PRIVATE)
+    group = ChatTypeFilter(ChatType.GROUP)
+    channel = ChatTypeFilter(ChatType.CHANNEL)
     file = FileFilter()
     image = ImageFilter()
     video = VideoFilter()

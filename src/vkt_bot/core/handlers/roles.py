@@ -791,6 +791,8 @@ class NotifyRoleIsTaggedHandler(MessageHandler):
 @dispatcher.register_handler
 class DeleteRoleConfirmation(BotButtonCommandHandler):
     async def callback(self, bot: VKTeams, event: CallbackQueryEvent) -> None:
+        if not event.payload.callbackData.startswith("{"):
+            return
         ta: TypeAdapter[CallbackData] = TypeAdapter(CallbackData)
         data = ta.validate_json(event.payload.callbackData)
 
