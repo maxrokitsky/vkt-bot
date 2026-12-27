@@ -41,10 +41,13 @@ const { data: chats, isPending: chatsPending } = useQuery(
 )
 
 const globalDraft = ref('')
+const globalInitialized = ref(false)
 watch(
   () => memories.value?.global_memory.content,
   (val) => {
-    if (val !== undefined) globalDraft.value = val
+    if (val === undefined || globalInitialized.value) return
+    globalDraft.value = val
+    globalInitialized.value = true
   },
   { immediate: true },
 )
@@ -52,11 +55,15 @@ watch(
 const editingChat = ref<ProactiveChatResponse | null>(null)
 const chatStaticDraft = ref('')
 const chatMemoryDraft = ref('')
+const initialStatic = ref('')
+const initialMemory = ref('')
 
 function openChatMemory(chat: ProactiveChatResponse) {
   editingChat.value = chat
   chatStaticDraft.value = chat.static_context
   chatMemoryDraft.value = chat.memory_content
+  initialStatic.value = chat.static_context
+  initialMemory.value = chat.memory_content
 }
 
 function invalidateAll() {
@@ -84,9 +91,11 @@ const toggleProactiveMutation = useMutation({
 
 const saveChatMemoryMutation = useMutation({
   ...updateChatMemoryApiAiMemoriesChatsChatIdPutMutation(),
-  onSuccess: () => {
+  onSuccess: (_data, variables) => {
     invalidateAll()
-    editingChat.value = null
+    if (editingChat.value?.chat_id === variables.path.chat_id) {
+      editingChat.value = null
+    }
     toast.success('Память чата сохранена')
   },
   onError: () => toast.error('Не удалось сохранить память чата'),
@@ -94,13 +103,35 @@ const saveChatMemoryMutation = useMutation({
 
 const clearChatMemoryMutation = useMutation({
   ...deleteChatMemoryApiAiMemoriesChatsChatIdDeleteMutation(),
-  onSuccess: () => {
+  onSuccess: (_data, variables) => {
     invalidateAll()
-    editingChat.value = null
-    toast.success('Память чата очищена')
+    if (editingChat.value?.chat_id === variables.path.chat_id) {
+      chatMemoryDraft.value = ''
+      initialMemory.value = ''
+    }
+    toast.success('Динамическая память чата очищена')
   },
   onError: () => toast.error('Не удалось очистить память чата'),
 })
+
+function saveEditingChat() {
+  if (!editingChat.value) return
+  const body: { content?: string; static_context?: string } = {}
+  if (chatMemoryDraft.value !== initialMemory.value) {
+    body.content = chatMemoryDraft.value
+  }
+  if (chatStaticDraft.value !== initialStatic.value) {
+    body.static_context = chatStaticDraft.value
+  }
+  if (body.content === undefined && body.static_context === undefined) {
+    editingChat.value = null
+    return
+  }
+  saveChatMemoryMutation.mutate({
+    path: { chat_id: editingChat.value.chat_id },
+    body,
+  })
+}
 </script>
 
 <template>
@@ -252,12 +283,7 @@ const clearChatMemoryMutation = useMutation({
             <Button
               size="sm"
               :disabled="saveChatMemoryMutation.isPending.value"
-              @click="
-                saveChatMemoryMutation.mutate({
-                  path: { chat_id: editingChat.chat_id },
-                  body: { content: chatMemoryDraft, static_context: chatStaticDraft },
-                })
-              "
+              @click="saveEditingChat"
             >
               {{ saveChatMemoryMutation.isPending.value ? 'Сохраняю…' : 'Сохранить' }}
             </Button>

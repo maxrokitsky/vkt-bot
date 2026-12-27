@@ -64,7 +64,7 @@ const form = reactive({
   retention_days: 30,
 })
 
-const apiKeyTouched = ref(false)
+const initialized = ref(false)
 const testResult = ref<TestAiConnectionResponse | null>(null)
 
 type ModelField = 'model' | 'triage_model' | 'memory_model'
@@ -105,7 +105,6 @@ function syncFromServer(val: AgentSettingsResponse) {
   form.enabled = val.enabled
   form.base_url = val.base_url
   form.api_key = ''
-  apiKeyTouched.value = false
   form.model = val.model
   form.triage_model = val.triage_model
   form.memory_model = val.memory_model
@@ -136,8 +135,9 @@ function syncFromServer(val: AgentSettingsResponse) {
 watch(
   settings,
   (val) => {
-    if (!val) return
+    if (!val || initialized.value) return
     syncFromServer(val)
+    initialized.value = true
   },
   { immediate: true },
 )
@@ -153,7 +153,7 @@ const dirty = computed(() => {
   const s = settings.value
   if (!s) return false
   return (
-    apiKeyTouched.value ||
+    form.api_key.trim().length > 0 ||
     form.base_url.trim() !== s.base_url ||
     form.model.trim() !== s.model ||
     form.triage_model.trim() !== s.triage_model ||
@@ -187,8 +187,43 @@ const saveMutation = useMutation({
     toast.success('Настройки ИИ-агента сохранены')
   },
   onError: () => {
-    if (settings.value) syncFromServer(settings.value)
     toast.error('Не удалось сохранить настройки')
+  },
+})
+
+const toggleMutation = useMutation({
+  ...updateSettingsEndpointApiAiSettingsPutMutation(),
+  onSuccess: (data, variables) => {
+    queryClient.setQueryData(getSettingsEndpointApiAiSettingsGetQueryKey(), data)
+    queryClient.invalidateQueries({ queryKey: getStatusApiAiStatusGetQueryKey() })
+    // Обновляем только переключённый флаг, не трогая остальные черновики формы.
+    const body = variables.body
+    if (body.enabled !== undefined && body.enabled !== null) form.enabled = data.enabled
+    if (body.reply_on_mention !== undefined && body.reply_on_mention !== null)
+      form.reply_on_mention = data.reply_on_mention
+    if (body.reply_on_reply !== undefined && body.reply_on_reply !== null)
+      form.reply_on_reply = data.reply_on_reply
+    if (body.reply_in_private !== undefined && body.reply_in_private !== null)
+      form.reply_in_private = data.reply_in_private
+    if (body.memory_enabled !== undefined && body.memory_enabled !== null)
+      form.memory_enabled = data.memory_enabled
+    if (body.global_memory_auto_update !== undefined && body.global_memory_auto_update !== null)
+      form.global_memory_auto_update = data.global_memory_auto_update
+    toast.success('Настройка сохранена')
+  },
+  onError: (_err, variables) => {
+    const s = settings.value
+    const body = variables.body
+    if (s) {
+      if (body.enabled !== undefined) form.enabled = s.enabled
+      if (body.reply_on_mention !== undefined) form.reply_on_mention = s.reply_on_mention
+      if (body.reply_on_reply !== undefined) form.reply_on_reply = s.reply_on_reply
+      if (body.reply_in_private !== undefined) form.reply_in_private = s.reply_in_private
+      if (body.memory_enabled !== undefined) form.memory_enabled = s.memory_enabled
+      if (body.global_memory_auto_update !== undefined)
+        form.global_memory_auto_update = s.global_memory_auto_update
+    }
+    toast.error('Не удалось сохранить настройку')
   },
 })
 
@@ -207,7 +242,7 @@ const testMutation = useMutation({
 
 function toggleSwitch(field: BoolField, value: boolean) {
   form[field] = value
-  saveMutation.mutate({ body: { [field]: value } })
+  toggleMutation.mutate({ body: { [field]: value } })
 }
 
 function testConnection() {
@@ -215,18 +250,19 @@ function testConnection() {
   testMutation.mutate({
     body: {
       base_url: form.base_url.trim() || undefined,
-      api_key: apiKeyTouched.value && form.api_key.trim() ? form.api_key.trim() : undefined,
+      api_key: form.api_key.trim() || undefined,
       model: form.model.trim() || undefined,
     },
   })
 }
 
 function save() {
+  const newKey = form.api_key.trim()
   saveMutation.mutate({
     body: {
       enabled: form.enabled,
       base_url: form.base_url.trim(),
-      api_key: apiKeyTouched.value ? form.api_key.trim() : undefined,
+      api_key: newKey.length > 0 ? newKey : undefined,
       model: form.model.trim(),
       triage_model: form.triage_model.trim(),
       memory_model: form.memory_model.trim(),
@@ -342,7 +378,6 @@ function reset() {
             autocomplete="new-password"
             :placeholder="settings?.api_key_set ? '•••••••• (задан)' : 'sk-...'"
             class="max-w-md font-mono text-sm"
-            @update:model-value="apiKeyTouched = true"
           />
         </FieldRow>
 

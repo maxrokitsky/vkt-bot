@@ -27,3 +27,11 @@ def test_links_preserved() -> None:
         markdown_to_html(src)
         == 'Смотри <a href="https://example.com/a?x=1&amp;y=2">документацию</a>'
     )
+
+
+def test_inline_code_inside_link() -> None:
+    src = "Открой [`id`](https://example.com)"
+    assert (
+        markdown_to_html(src)
+        == 'Открой <a href="https://example.com"><code>id</code></a>'
+    )

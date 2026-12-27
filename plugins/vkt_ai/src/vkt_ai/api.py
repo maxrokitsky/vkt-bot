@@ -247,8 +247,17 @@ async def test_connection_endpoint(
     """Проверить подключение к LLM-шлюзу и модели (только админ)."""
     cfg = await load_ai_config(session)
     base_url = (body.base_url or cfg.base_url).strip()
-    api_key = body.api_key.strip() if body.api_key else cfg.api_key
     model = (body.model or cfg.model).strip()
+    # Не отправляем сохранённый API-ключ на другой несохранённый адрес шлюза.
+    if not body.api_key and base_url.rstrip("/") != cfg.base_url.rstrip("/"):
+        return TestAiConnectionResponse(
+            ok=False,
+            model=model,
+            latency_ms=0,
+            reply=None,
+            error="При смене URL шлюза укажите API-ключ или сначала сохраните новый URL.",
+        )
+    api_key = body.api_key.strip() if body.api_key else cfg.api_key
     ok, latency_ms, reply, error = await test_model_connection(
         base_url=base_url,
         api_key=api_key,

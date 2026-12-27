@@ -57,8 +57,9 @@ def markdown_to_html(text: str) -> str:
     work = _STRIKE_RE.sub(r"<s>\1</s>", work)
     work = _ITALIC_RE.sub(r"<i>\1</i>", work)
 
-    # 4. Возвращаем сохранённые фрагменты кода и ссылок.
-    for idx, rendered in enumerate(placeholders):
-        work = work.replace(f"\x00PH{idx}\x00", rendered)
+    # 4. Возвращаем сохранённые фрагменты в обратном порядке (чтобы
+    # вложенные плейсхолдеры вроде `[`id`](url)` разворачивались корректно).
+    for idx in range(len(placeholders) - 1, -1, -1):
+        work = work.replace(f"\x00PH{idx}\x00", placeholders[idx])
 
     return work

@@ -78,7 +78,7 @@ async def build_context(
     root_line: str | None = None
     if is_thread:
         thread = await ThreadRepository(session).get_by_thread_id(chat_id)
-        if thread is not None:
+        if thread is not None and await history_enabled(session, thread.parent_chat_id):
             root_msg = await msg_repo.get_by_msg_id(
                 thread.parent_chat_id, thread.root_msg_id
             )
@@ -95,7 +95,10 @@ async def build_context(
                 root_text = (root_msg.text or "").strip()
                 if len(root_text) > MAX_MESSAGE_CHARS:
                     root_text = root_text[:MAX_MESSAGE_CHARS] + TRUNCATED
-                root_line = f"[корневое сообщение обсуждения] {root_who}: {root_text}"
+                candidate = f"[корневое сообщение обсуждения] {root_who}: {root_text}"
+                if max_chars > 0 and len(candidate) > max_chars:
+                    candidate = candidate[: max(0, max_chars - 1)] + TRUNCATED
+                root_line = candidate
 
     if not rows and not root_line:
         return None

@@ -37,6 +37,8 @@ logger = structlog.get_logger("vkt_ai.memory")
 
 #: Защита от параллельной консолидации одного и того же чата в одном процессе.
 _updating_chats: set[str] = set()
+#: Сериализация обновлений глобальной памяти, чтобы чаты не затирали друг друга.
+_global_memory_lock = asyncio.Lock()
 
 MEMORY_SYSTEM_PROMPT = """
 Ты обновляешь компактную долгосрочную память ИИ-ассистента чата VK Teams.
@@ -114,13 +116,13 @@ async def record_chat_message_for_memory(
 
 async def _format_messages(
     session: AsyncSession, chat_id: str, after_id: int | None
-) -> tuple[str, int | None]:
+) -> tuple[str, int | None, int]:
     """Собрать пачку новых сообщений чата для консолидации."""
     rows = await MessageRepository(session).after_id(
         chat_id, after_id=after_id, limit=50
     )
     if not rows:
-        return "", after_id
+        return "", after_id, 0
 
     users = ChatUserRepository(session)
     names: dict[str, str] = {}
@@ -135,7 +137,7 @@ async def _format_messages(
             text = text[:500] + "…"
         lines.append(f"{who}: {text}")
 
-    return "\n".join(lines), rows[-1].id
+    return "\n".join(lines), rows[-1].id, len(rows)
 
 
 async def _merge_global_memory(
@@ -211,13 +213,16 @@ async def _consolidate(chat_id: str) -> bool:
         static_ctx = (chat_row.static_context or "").strip() if chat_row else ""
         existing_global = (global_row.content or "").strip() if global_row else ""
 
-        batch_text, newest_id = await _format_messages(db, chat_id, last_msg_id)
+        batch_text, newest_id, batch_count = await _format_messages(
+            db, chat_id, last_msg_id
+        )
         if not batch_text or newest_id is None:
             if chat_row and chat_row.pending_messages:
                 chat_row.pending_messages = 0
                 db.add(chat_row)
                 await db.commit()
             return False
+        snapshot_updated_at = chat_row.updated_at if chat_row else None
 
     prompt = (
         f"Лимит символов для chat_memory: {config.memory_max_chars}.\n\n"
@@ -247,19 +252,32 @@ async def _consolidate(chat_id: str) -> bool:
 
     output = result.output
     updated_chat = (output.chat_memory or "").strip()[: config.memory_max_chars]
-    updated_global: str | None = None
-    if config.global_memory_auto_update and output.global_additions:
-        updated_global = await _merge_global_memory(
-            config, existing_global, output.global_additions
-        )
 
     async with async_session() as db:
         mem_repo = AgentMemoryRepository(db)
+        current_chat = await mem_repo.get_chat(chat_id)
+        # Если за время работы модели память чата была изменена админом,
+        # очищена или дополнена через remember_fact — не затираем свежие правки.
+        if current_chat is not None and (
+            (current_chat.content or "").strip() != existing_chat
+            or (
+                snapshot_updated_at is not None
+                and current_chat.updated_at != snapshot_updated_at
+            )
+        ):
+            logger.info("agent.memory_update_skipped_conflict", chat_id=chat_id)
+            return False
+
+        remaining_pending = (
+            max(0, (current_chat.pending_messages or 0) - batch_count)
+            if current_chat is not None
+            else 0
+        )
         await mem_repo.upsert_chat(
             chat_id,
             updated_chat,
             last_message_id=newest_id,
-            pending_messages=0,
+            pending_messages=remaining_pending,
             updated_by="agent",
         )
         await emit(
@@ -268,15 +286,32 @@ async def _consolidate(chat_id: str) -> bool:
             chat_id=chat_id,
             payload={"scope": f"chat:{chat_id}"},
         )
-        if updated_global is not None and updated_global != existing_global:
-            await mem_repo.upsert_global(updated_global, updated_by="agent")
-            await emit(
-                db,
-                ai_events.MEMORY_UPDATED,
-                chat_id=chat_id,
-                payload={"scope": "global"},
-            )
         await db.commit()
+
+    if config.global_memory_auto_update and output.global_additions:
+        async with _global_memory_lock:
+            async with async_session() as db:
+                latest_global_row = await AgentMemoryRepository(db).get_global()
+                latest_global = (
+                    (latest_global_row.content or "").strip()
+                    if latest_global_row
+                    else ""
+                )
+            updated_global = await _merge_global_memory(
+                config, latest_global, output.global_additions
+            )
+            if updated_global and updated_global != latest_global:
+                async with async_session() as db:
+                    await AgentMemoryRepository(db).upsert_global(
+                        updated_global, updated_by="agent"
+                    )
+                    await emit(
+                        db,
+                        ai_events.MEMORY_UPDATED,
+                        chat_id=chat_id,
+                        payload={"scope": "global"},
+                    )
+                    await db.commit()
 
     logger.info(
         "agent.memory_updated",

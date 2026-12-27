@@ -1,17 +1,19 @@
-"""Проактивный режим ИИ-агента: дебаунс, триаж дешёвой моделью и эскалация.
+"""Проактивный режим ИИ-агента: дебаунс в процессе бота, триаж и эскалация.
 
 Воронка:
 1. Хендлер принимает любое не-командное сообщение (включая короткие «да»,
    «ок», «давай») из чата с включённым проактивным режимом и ставит
-   дебаунс-задачу с уникальным ``nonce``.
-2. Задача выжидает ``proactive_debounce_seconds`` тишины. Если за это
-   время пришло новое сообщение, ``nonce`` меняется — старая задача
-   молча завершается, а последняя оценивает всю пачку разом.
-3. Дешёвая ``triage_model`` (без инструментов, со structured output)
-   решает, стоит ли вмешиваться (``should_reply`` + ``confidence``).
-4. При высоком ``confidence`` ставится cooldown на чат и запускается
-   полноценная сессия агента, которая отвечает в обсуждении под выбранным
-   сообщением.
+   дебаунс-таймер в процессе бота с уникальным ``nonce``.
+2. Таймер выжидает ``proactive_debounce_seconds`` тишины, не занимая слоты
+   воркера. Новое сообщение в том же чате отменяет старый таймер и
+   перезапускает отсчёт; прямое обращение к боту также отменяет ожидание.
+3. После паузы тишины задача уходит в ``taskiq`` воркер, где дешёвая
+   ``triage_model`` (без инструментов, со structured output) решает, стоит
+   ли вмешиваться.
+4. При высоком ``confidence`` повторно проверяется ``nonce``, атомарно
+   занимается cooldown (``SET NX EX``), определяется автор выбранного
+   сообщения ``target_msg_id``, и запускается проактивная сессия агента
+   (строго без мутирующих инструментов).
 """
 
 from __future__ import annotations
@@ -40,15 +42,16 @@ from .prompts import fence_safe
 from .session import SessionRequest, run_session
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from vkteams_client import VKTeams
 
 logger = structlog.get_logger("vkt_ai.proactive")
 
-#: In-memory состояние дебаунса и cooldown (работает без Redis и в тестах).
+#: In-memory состояние дебаунса, таймеров и cooldown.
 _local_nonces: dict[str, str] = {}
 _local_cooldowns: dict[str, float] = {}
+_local_timers: dict[str, asyncio.Task[None]] = {}
 
 TRIAGE_SYSTEM_PROMPT = """
 Ты — тихий наблюдатель в рабочем чате VK Teams.
@@ -98,7 +101,7 @@ class TriageDecision(BaseModel):
 
 @dataclasses.dataclass(slots=True)
 class ProactiveRequest:
-    """Запрос на отложенную проактивную проверку чата."""
+    """Запрос на проактивную проверку чата."""
 
     chat_id: str
     trigger_user_id: str
@@ -119,6 +122,12 @@ class ProactiveRequest:
 
 def new_nonce() -> str:
     return uuid.uuid4().hex
+
+
+def _redis_key(kind: str, chat_id: str) -> str:
+    """Ключ Redis с пространством имён ``TASK_QUEUE`` (stage и prod не мешают друг другу)."""
+    ns = get_settings().task_queue or "vkt-bot"
+    return f"vkt_ai:{ns}:proactive:{kind}:{chat_id}"
 
 
 async def _redis_client() -> Any | None:
@@ -142,9 +151,9 @@ async def set_debounce_nonce(chat_id: str, nonce: str, ttl_seconds: float) -> No
         return
     try:
         await client.set(
-            f"vkt_ai:proactive:nonce:{chat_id}",
+            _redis_key("nonce", chat_id),
             nonce,
-            ex=max(30, int(ttl_seconds) + 60),
+            ex=max(60, int(ttl_seconds) + 120),
         )
     except Exception:
         logger.warning("agent.proactive_redis_nonce_failed", chat_id=chat_id)
@@ -152,14 +161,70 @@ async def set_debounce_nonce(chat_id: str, nonce: str, ttl_seconds: float) -> No
         await client.aclose()
 
 
+async def cancel_proactive_debounce(chat_id: str) -> None:
+    """Отменить ожидающую проактивную проверку (например, при прямом обращении к боту)."""
+    task = _local_timers.pop(chat_id, None)
+    if task is not None and not task.done():
+        task.cancel()
+    _local_nonces.pop(chat_id, None)
+    client = await _redis_client()
+    if client is None:
+        return
+    try:
+        await client.delete(_redis_key("nonce", chat_id))
+    except Exception:
+        logger.warning("agent.proactive_redis_cancel_failed", chat_id=chat_id)
+    finally:
+        await client.aclose()
+
+
+async def schedule_proactive_check(
+    request: ProactiveRequest,
+    delay_seconds: float,
+    enqueue: Callable[[ProactiveRequest], Awaitable[None]],
+) -> None:
+    """Отложить постановку проактивной задачи в воркер на ``delay_seconds`` тишины.
+
+    Ожидание происходит в процессе бота, не занимая слоты воркера ``taskiq``.
+    Новое сообщение в том же чате отменяет предыдущий таймер.
+    """
+    prev = _local_timers.pop(request.chat_id, None)
+    if prev is not None and not prev.done():
+        prev.cancel()
+
+    if delay_seconds <= 0:
+        await enqueue(request)
+        return
+
+    async def _delayed() -> None:
+        try:
+            await asyncio.sleep(delay_seconds)
+            if _local_nonces.get(request.chat_id) != request.nonce:
+                return
+            await enqueue(request)
+        except asyncio.CancelledError:
+            return
+        except Exception:
+            logger.warning(
+                "agent.proactive_schedule_failed",
+                chat_id=request.chat_id,
+                exc_info=True,
+            )
+        finally:
+            if _local_timers.get(request.chat_id) is asyncio.current_task():
+                _local_timers.pop(request.chat_id, None)
+
+    _local_timers[request.chat_id] = asyncio.create_task(_delayed())
+
+
 async def is_latest_nonce(chat_id: str, nonce: str) -> bool:
-    """Остался ли этот ``nonce`` последним (не пришли ли ещё сообщения)."""
+    """Остался ли этот ``nonce`` последним (отсутствующий ключ считается устаревшим)."""
     client = await _redis_client()
     if client is None:
         return _local_nonces.get(chat_id) == nonce
     try:
-        current = await client.get(f"vkt_ai:proactive:nonce:{chat_id}")
-        return current is None or current == nonce
+        current = await client.get(_redis_key("nonce", chat_id))
+        return current == nonce
     except Exception:
         return _local_nonces.get(chat_id) == nonce
     finally:
@@ -176,45 +241,52 @@ async def in_cooldown(chat_id: str) -> bool:
     if client is None:
         return False
     try:
-        return bool(await client.exists(f"vkt_ai:proactive:cooldown:{chat_id}"))
+        return bool(await client.exists(_redis_key("cooldown", chat_id)))
     except Exception:
         return False
     finally:
         await client.aclose()
 
 
-async def mark_cooldown(chat_id: str, seconds: float) -> None:
-    """Включить паузу после проактивного ответа."""
+async def claim_cooldown(chat_id: str, seconds: float) -> bool:
+    """Атомарно занять cooldown чата (``SET NX EX``). ``False`` — уже занят."""
     if seconds <= 0:
-        return
-    _local_cooldowns[chat_id] = time.monotonic() + seconds
+        return True
+    now = time.monotonic()
+    if _local_cooldowns.get(chat_id, 0.0) > now:
+        return False
     client = await _redis_client()
     if client is None:
-        return
+        _local_cooldowns[chat_id] = now + seconds
+        return True
     try:
-        await client.set(
-            f"vkt_ai:proactive:cooldown:{chat_id}",
-            "1",
-            ex=max(1, int(seconds)),
+        acquired = bool(
+            await client.set(
+                _redis_key("cooldown", chat_id),
+                "1",
+                ex=max(1, int(seconds)),
+                nx=True,
+            )
         )
+        if acquired:
+            _local_cooldowns[chat_id] = now + seconds
+        return acquired
     except Exception:
         logger.warning("agent.proactive_redis_cooldown_failed", chat_id=chat_id)
+        _local_cooldowns[chat_id] = now + seconds
+        return True
     finally:
         await client.aclose()
 
 
 def reset_local_state() -> None:
-    """Сбросить in-memory состояние дебаунса и cooldown (для тестов)."""
+    """Сбросить in-memory состояние дебаунса, таймеров и cooldown (для тестов)."""
+    for task in _local_timers.values():
+        if not task.done():
+            task.cancel()
+    _local_timers.clear()
     _local_nonces.clear()
     _local_cooldowns.clear()
-
-
-async def is_proactive_chat(chat_id: str) -> bool:
-    """Включён ли проактивный режим для чата (для треда — по родительскому чату)."""
-    async with async_session() as db:
-        thread = await ThreadRepository(db).get_by_thread_id(chat_id)
-        target_chat_id = thread.parent_chat_id if thread is not None else chat_id
-        return await proactive_enabled_for_chat(db, target_chat_id)
 
 
 async def _format_recent_with_ids(chat_id: str, *, limit: int) -> str | None:
@@ -241,7 +313,7 @@ async def _format_recent_with_ids(chat_id: str, *, limit: int) -> str | None:
 
 
 async def evaluate_proactive(bot: VKTeams, request: ProactiveRequest) -> bool:
-    """Оценить пачку сообщений после дебаунса и при необходимости ответить."""
+    """Оценить пачку сообщений и при необходимости ответить (без мутирующих инструментов)."""
     async with async_session() as db:
         config = await load_ai_config(db)
         if not config.active:
@@ -252,9 +324,6 @@ async def evaluate_proactive(bot: VKTeams, request: ProactiveRequest) -> bool:
         )
         if not await proactive_enabled_for_chat(db, target_chat_id):
             return False
-
-    if config.proactive_debounce_seconds > 0:
-        await asyncio.sleep(config.proactive_debounce_seconds)
 
     if not await is_latest_nonce(request.chat_id, request.nonce):
         logger.debug("agent.proactive_superseded", chat_id=request.chat_id)
@@ -282,9 +351,11 @@ async def evaluate_proactive(bot: VKTeams, request: ProactiveRequest) -> bool:
 
     recent_with_ids = await _format_recent_with_ids(
         request.chat_id,
-        limit=config.thread_context_messages
-        if is_thr
-        else min(config.context_messages, 15),
+        limit=(
+            config.thread_context_messages
+            if is_thr
+            else min(config.context_messages, 15)
+        ),
     )
     if not recent_with_ids:
         return False
@@ -356,13 +427,32 @@ async def evaluate_proactive(bot: VKTeams, request: ProactiveRequest) -> bool:
         )
         return False
 
-    await mark_cooldown(request.chat_id, config.proactive_cooldown_seconds)
+    # Повторная проверка nonce и атомарный захват cooldown после триажа,
+    # чтобы конкурирующие задачи не отправили два проактивных ответа.
+    if not await is_latest_nonce(request.chat_id, request.nonce):
+        logger.debug("agent.proactive_superseded_after_triage", chat_id=request.chat_id)
+        return False
+
+    if not await claim_cooldown(request.chat_id, config.proactive_cooldown_seconds):
+        logger.debug("agent.proactive_cooldown_lost_race", chat_id=request.chat_id)
+        return False
 
     target_msg_id = decision.target_msg_id or request.trigger_msg_id
+    # Актором проактивной сессии должен быть автор именно выбранного сообщения,
+    # а не случайный автор последнего сообщения в пачке.
+    actor_user_id = request.trigger_user_id
+    async with async_session() as db:
+        target_msg = await MessageRepository(db).get_by_msg_id(
+            request.chat_id, target_msg_id
+        )
+        if target_msg is not None and not target_msg.is_outgoing and target_msg.user_id:
+            actor_user_id = target_msg.user_id
+
     guidance = (decision.guidance or decision.reason or "").strip()
     question = (
         "Ты сам решил ненавязчиво включиться в переписку чата. "
-        "Ответь коротко, вежливо и по делу, без лишних вступлений."
+        "Ответь коротко, вежливо и по делу, без лишних вступлений. "
+        "Если хочешь предложить какое-то действие — сначала предложи, не выполняй сам."
     )
     if guidance:
         question = f"{question} Чем помочь: {guidance}"
@@ -371,7 +461,7 @@ async def evaluate_proactive(bot: VKTeams, request: ProactiveRequest) -> bool:
         bot,
         SessionRequest(
             chat_id=request.chat_id,
-            user_id=request.trigger_user_id,
+            user_id=actor_user_id,
             question=question,
             question_msg_id=target_msg_id,
             chat_is_thread=is_thr,

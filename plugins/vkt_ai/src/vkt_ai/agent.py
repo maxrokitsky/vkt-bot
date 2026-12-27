@@ -72,10 +72,18 @@ def _cached_model(model: str, api_key: str, base_url: str) -> Model:
     return openai_compatible_model(model, api_key=api_key, base_url=base_url)
 
 
-def get_runner(config: RuntimeAiConfig | None = None) -> AgentRunner:
+def get_runner(
+    config: RuntimeAiConfig | None = None, *, allow_mutations: bool = True
+) -> AgentRunner:
     """Агент с актуальными настройками и разрешёнными инструментами."""
+    all_specs = registry.specs()
     if config is None:
         settings = get_ai_settings()
+        enabled_tools = (
+            None
+            if allow_mutations
+            else tuple(spec.name for spec in all_specs if not spec.mutates)
+        )
         return _cached_runner(
             settings.model,
             settings.api_key,
@@ -83,11 +91,14 @@ def get_runner(config: RuntimeAiConfig | None = None) -> AgentRunner:
             settings.max_steps,
             settings.timeout_seconds,
             settings.custom_system_prompt,
-            None,
+            enabled_tools,
             settings.max_output_tokens,
             settings.temperature,
         )
-    all_tool_names = tuple(spec.name for spec in registry.specs())
+    allowed_specs = (
+        all_specs if allow_mutations else [s for s in all_specs if not s.mutates]
+    )
+    all_tool_names = tuple(spec.name for spec in allowed_specs)
     return _cached_runner(
         config.model,
         config.api_key,

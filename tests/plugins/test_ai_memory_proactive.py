@@ -261,7 +261,11 @@ class TestProactiveMode:
         stub = AgentRunner(
             FunctionModel(reply), registry=registry, instructions="Ты бот"
         )
-        monkeypatch.setattr(session_module, "get_runner", lambda config=None: stub)
+        monkeypatch.setattr(
+            session_module,
+            "get_runner",
+            lambda config=None, allow_mutations=True: stub,
+        )
 
         await proactive_module.set_debounce_nonce(CHAT, "n1", 0.0)
         acted = await evaluate_proactive(

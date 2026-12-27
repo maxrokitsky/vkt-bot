@@ -95,26 +95,25 @@ class SessionRequest:
 
 async def run_session(bot: VKTeams, request: SessionRequest) -> None:
     """Отработать вопрос и ответить в чат или обсуждение."""
-    async with async_session() as db:
-        config = await load_ai_config(db)
-
-    limiter = concurrency_limiter(config.max_concurrent)
     context = {"chat_id": request.chat_id, "user_id": request.user_id}
     if request.trace_id:
         context["trace_id"] = request.trace_id
 
     with structlog.contextvars.bound_contextvars(**context):
-        async with limiter:
-            try:
+        try:
+            async with async_session() as db:
+                config = await load_ai_config(db)
+            limiter = concurrency_limiter(config.max_concurrent)
+            async with limiter:
                 await _run(bot, request)
-            except Exception:
-                logger.exception("agent.session_failed", chat_id=request.chat_id)
-                if not request.proactive:
-                    await _say(
-                        bot,
-                        request.chat_id,
-                        "Не получилось ответить: внутренняя ошибка. Она записана в журнал.",
-                    )
+        except Exception:
+            logger.exception("agent.session_failed", chat_id=request.chat_id)
+            if not request.proactive:
+                await _say(
+                    bot,
+                    request.chat_id,
+                    "Не получилось ответить: внутренняя ошибка. Она записана в журнал.",
+                )
 
 
 async def _run(bot: VKTeams, request: SessionRequest) -> None:
@@ -171,7 +170,13 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
                 chat_memory=memory.chat_memory,
             )
 
-        runner = get_runner(config)
+        # В проактивной сессии мутирующие инструменты отключены: бот может
+        # проверять данные и предлагать действия, но не выполнять их сам.
+        runner = (
+            get_runner(config, allow_mutations=False)
+            if request.proactive
+            else get_runner(config)
+        )
         if request.proactive:
             result = await runner.run(
                 deps,

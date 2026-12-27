@@ -30,7 +30,13 @@ from .config import RuntimeAiConfig, load_ai_config, proactive_enabled_for_chat
 from .jobs import enqueue_memory_update, enqueue_proactive_check, enqueue_session
 from .memory import is_known_thread, record_chat_message_for_memory
 from .mentions import mentions_bot, spans_of, strip_mention
-from .proactive import ProactiveRequest, new_nonce, set_debounce_nonce
+from .proactive import (
+    ProactiveRequest,
+    cancel_proactive_debounce,
+    new_nonce,
+    schedule_proactive_check,
+    set_debounce_nonce,
+)
 from .quotes import quote_line, quoted, replies_to
 from .repositories import AgentSessionRepository
 from .session import SessionRequest
@@ -136,7 +142,7 @@ class AgentConversationHandler(MessageHandler):
         if should_proactive:
             nonce = new_nonce()
             await set_debounce_nonce(chat_id, nonce, proactive_debounce)
-            await enqueue_proactive_check(
+            await schedule_proactive_check(
                 ProactiveRequest(
                     chat_id=chat_id,
                     trigger_user_id=payload.sender.userId,
@@ -144,12 +150,17 @@ class AgentConversationHandler(MessageHandler):
                     nonce=nonce,
                     chat_is_thread=in_thread,
                     trace_id=trace_id,
-                )
+                ),
+                proactive_debounce,
+                enqueue_proactive_check,
             )
             return
 
         if session_id is None and not is_addressed:
             return
+
+        # Прямое обращение к боту отменяет ожидающую проактивную проверку этого чата.
+        await cancel_proactive_debounce(chat_id)
 
         question = (
             strip_mention(text, **self.identity(event, me))

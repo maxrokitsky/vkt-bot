@@ -217,12 +217,21 @@ async def remember_fact(ctx: RunContext[AgentDeps], fact: str) -> str:
     existing_text = (existing_row.content or "").strip() if existing_row else ""
 
     bullet = f"- {cleaned}"
+    if len(bullet) > cfg.memory_max_chars:
+        return (
+            f"Факт слишком длинный ({len(bullet)} символов при лимите "
+            f"{cfg.memory_max_chars}). Сформулируй его короче."
+        )
     if bullet.lower() in existing_text.lower():
         return "Этот факт уже есть в памяти чата."
 
-    updated = f"{existing_text}\n{bullet}" if existing_text else bullet
-    if len(updated) > cfg.memory_max_chars:
-        updated = updated[-cfg.memory_max_chars :].lstrip()
+    existing_lines = [line for line in existing_text.splitlines() if line.strip()]
+    while existing_lines:
+        candidate = "\n".join([*existing_lines, bullet])
+        if len(candidate) <= cfg.memory_max_chars:
+            break
+        existing_lines.pop(0)
+    updated = "\n".join([*existing_lines, bullet]) if existing_lines else bullet
 
     await mem_repo.upsert_chat(
         target_chat_id,

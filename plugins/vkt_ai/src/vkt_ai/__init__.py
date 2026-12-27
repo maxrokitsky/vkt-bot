@@ -24,14 +24,14 @@ async def _retention_loop(interval: int = RETENTION_INTERVAL) -> None:
     """Чистить диалоги раз в сутки, пока задачу не отменят."""
     from vkt_bot.db.session import async_session
 
-    from .config import get_ai_settings
+    from .config import load_ai_config
     from .retention import purge_old_sessions
 
-    days = get_ai_settings().retention_days
     while True:
         try:
             async with async_session() as session:
-                await purge_old_sessions(session, days)
+                config = await load_ai_config(session)
+                await purge_old_sessions(session, config.retention_days)
         except Exception:
             logger.exception("agent.purge_failed")
         await asyncio.sleep(interval)

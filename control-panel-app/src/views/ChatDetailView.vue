@@ -95,7 +95,7 @@ const eventTitles = computed(
   () => new Map((eventTypes.value ?? []).map((item) => [item.type, item.title])),
 )
 
-const { data: proactiveChats } = useQuery(
+const { data: proactiveChats, isPending: proactivePending } = useQuery(
   computed(() => ({
     ...listProactiveChatsApiAiProactiveGetOptions(),
     enabled: isAdmin.value,
@@ -106,12 +106,27 @@ const chatAiState = computed(
 )
 const chatStaticDraft = ref('')
 const chatMemoryDraft = ref('')
+const initialChatStatic = ref('')
+const initialChatMemory = ref('')
+const loadedAiChatId = ref<string | null>(null)
+
+watch(chatId, () => {
+  loadedAiChatId.value = null
+  chatStaticDraft.value = ''
+  chatMemoryDraft.value = ''
+  initialChatStatic.value = ''
+  initialChatMemory.value = ''
+})
+
 watch(
-  () => chatAiState.value,
+  chatAiState,
   (val) => {
-    if (!val) return
+    if (!val || loadedAiChatId.value === val.chat_id) return
     chatStaticDraft.value = val.static_context
     chatMemoryDraft.value = val.memory_content
+    initialChatStatic.value = val.static_context
+    initialChatMemory.value = val.memory_content
+    loadedAiChatId.value = val.chat_id
   },
   { immediate: true },
 )
@@ -127,8 +142,14 @@ const toggleProactiveMutation = useMutation({
 
 const saveChatMemoryMutation = useMutation({
   ...updateChatMemoryApiAiMemoriesChatsChatIdPutMutation(),
-  onSuccess: () => {
+  onSuccess: (data, variables) => {
     queryClient.invalidateQueries({ queryKey: listProactiveChatsApiAiProactiveGetQueryKey() })
+    if (variables.path.chat_id === chatId.value) {
+      chatStaticDraft.value = data.static_context
+      chatMemoryDraft.value = data.content
+      initialChatStatic.value = data.static_context
+      initialChatMemory.value = data.content
+    }
     toast.success('Память чата сохранена')
   },
   onError: () => toast.error('Не удалось сохранить память чата'),
@@ -136,13 +157,32 @@ const saveChatMemoryMutation = useMutation({
 
 const clearChatMemoryMutation = useMutation({
   ...deleteChatMemoryApiAiMemoriesChatsChatIdDeleteMutation(),
-  onSuccess: () => {
+  onSuccess: (_data, variables) => {
     queryClient.invalidateQueries({ queryKey: listProactiveChatsApiAiProactiveGetQueryKey() })
-    chatMemoryDraft.value = ''
-    toast.success('Память чата очищена')
+    if (variables.path.chat_id === chatId.value) {
+      chatMemoryDraft.value = ''
+      initialChatMemory.value = ''
+    }
+    toast.success('Динамическая память чата очищена')
   },
   onError: () => toast.error('Не удалось очистить память чата'),
 })
+
+function saveCurrentChatMemory() {
+  if (!chatAiState.value) return
+  const body: { content?: string; static_context?: string } = {}
+  if (chatMemoryDraft.value !== initialChatMemory.value) {
+    body.content = chatMemoryDraft.value
+  }
+  if (chatStaticDraft.value !== initialChatStatic.value) {
+    body.static_context = chatStaticDraft.value
+  }
+  if (body.content === undefined && body.static_context === undefined) return
+  saveChatMemoryMutation.mutate({
+    path: { chat_id: chatId.value },
+    body,
+  })
+}
 
 const membersDescription = computed(() => {
   const total = chat.value?.member_count ?? 0
@@ -376,20 +416,19 @@ function copyWebhookUrl(id: string) {
               <Button
                 variant="outline"
                 size="sm"
-                :disabled="clearChatMemoryMutation.isPending.value"
+                :disabled="
+                  proactivePending || !chatAiState || clearChatMemoryMutation.isPending.value
+                "
                 @click="clearChatMemoryMutation.mutate({ path: { chat_id: chatId } })"
               >
                 Очистить динамическую
               </Button>
               <Button
                 size="sm"
-                :disabled="saveChatMemoryMutation.isPending.value"
-                @click="
-                  saveChatMemoryMutation.mutate({
-                    path: { chat_id: chatId },
-                    body: { content: chatMemoryDraft, static_context: chatStaticDraft },
-                  })
+                :disabled="
+                  proactivePending || !chatAiState || saveChatMemoryMutation.isPending.value
                 "
+                @click="saveCurrentChatMemory"
               >
                 Сохранить
               </Button>
