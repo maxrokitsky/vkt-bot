@@ -197,6 +197,16 @@ async def assign_role(session: AsyncSession, user_id: str, role_id: uuid.UUID) -
     await session.commit()
 
 
+async def add_role_manager(
+    session: AsyncSession, user_id: str, role_id: uuid.UUID
+) -> None:
+    """Назначить пользователя менеджером роли."""
+    from vkt_bot.core.models import RoleManager
+
+    session.add(RoleManager(role_id=role_id, user_id=user_id))
+    await session.commit()
+
+
 @pytest.fixture
 async def user(session: AsyncSession) -> ChatUser:
     """Обычный пользователь бота."""

@@ -3,6 +3,9 @@
 import type { Client, Options as Options2, TDataShape } from './client'
 import { client } from './client.gen'
 import type {
+  AddRoleManagerApiRolesRoleIdManagersPostData,
+  AddRoleManagerApiRolesRoleIdManagersPostErrors,
+  AddRoleManagerApiRolesRoleIdManagersPostResponses,
   AddRoleMemberApiRolesRoleIdMembersPostData,
   AddRoleMemberApiRolesRoleIdMembersPostErrors,
   AddRoleMemberApiRolesRoleIdMembersPostResponses,
@@ -115,6 +118,9 @@ import type {
   RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteData,
   RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteErrors,
   RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteResponses,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteErrors,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponses,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteData,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteErrors,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponses,
@@ -354,7 +360,7 @@ export const deleteRoleApiRolesRoleIdDelete = <ThrowOnError extends boolean = fa
 /**
  * Get Role
  *
- * Get role by ID with its members.
+ * Get role by ID with its members and managers.
  */
 export const getRoleApiRolesRoleIdGet = <ThrowOnError extends boolean = false>(
   options: Options<GetRoleApiRolesRoleIdGetData, ThrowOnError>,
@@ -394,7 +400,7 @@ export const updateRoleApiRolesRoleIdPatch = <ThrowOnError extends boolean = fal
 /**
  * Add Role Member
  *
- * Add member to role. Admin only.
+ * Add member to role. Admin or role manager.
  */
 export const addRoleMemberApiRolesRoleIdMembersPost = <ThrowOnError extends boolean = false>(
   options: Options<AddRoleMemberApiRolesRoleIdMembersPostData, ThrowOnError>,
@@ -416,7 +422,7 @@ export const addRoleMemberApiRolesRoleIdMembersPost = <ThrowOnError extends bool
 /**
  * Remove Role Member
  *
- * Remove member from role. Admin only.
+ * Remove member from role. Admin or role manager.
  */
 export const removeRoleMemberApiRolesRoleIdMembersUserIdDelete = <
   ThrowOnError extends boolean = false,
@@ -430,6 +436,48 @@ export const removeRoleMemberApiRolesRoleIdMembersUserIdDelete = <
   >({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/roles/{role_id}/members/{user_id}',
+    ...options,
+  })
+
+/**
+ * Add Role Manager
+ *
+ * Add manager to role. Global admin only.
+ */
+export const addRoleManagerApiRolesRoleIdManagersPost = <ThrowOnError extends boolean = false>(
+  options: Options<AddRoleManagerApiRolesRoleIdManagersPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    AddRoleManagerApiRolesRoleIdManagersPostResponses,
+    AddRoleManagerApiRolesRoleIdManagersPostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/roles/{role_id}/managers',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * Remove Role Manager
+ *
+ * Remove manager from role. Global admin only.
+ */
+export const removeRoleManagerApiRolesRoleIdManagersUserIdDelete = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData, ThrowOnError>,
+) =>
+  (options.client ?? client).delete<
+    RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponses,
+    RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/roles/{role_id}/managers/{user_id}',
     ...options,
   })
 
@@ -496,7 +544,7 @@ export const updateChatUserApiChatUsersUserIdPatch = <ThrowOnError extends boole
 /**
  * Remove Role From User
  *
- * Remove role from chat user. Admin only.
+ * Remove role from chat user. Admin or role manager.
  */
 export const removeRoleFromUserApiChatUsersUserIdRolesRoleIdDelete = <
   ThrowOnError extends boolean = false,
@@ -516,7 +564,7 @@ export const removeRoleFromUserApiChatUsersUserIdRolesRoleIdDelete = <
 /**
  * Assign Role To User
  *
- * Assign role to chat user. Admin only.
+ * Assign role to chat user. Admin or role manager.
  */
 export const assignRoleToUserApiChatUsersUserIdRolesRoleIdPost = <
   ThrowOnError extends boolean = false,

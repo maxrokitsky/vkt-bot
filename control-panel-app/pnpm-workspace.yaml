@@ -1,0 +1,4 @@
+allowBuilds:
+  maplibre-gl: false
+  vue-demi: false
+

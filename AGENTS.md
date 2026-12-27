@@ -297,6 +297,31 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 - В спеке у тредов ровно три метода (`add`, `autosubscribe`,
   `subscribers/get`), и `threadId` возвращает только `threads/add`.
 
+### Роли и делегированное управление (`core/roles.py`, `core/models/role.py`, `core/handlers/roles.py`)
+
+- Роли глобальны и используются прежде всего для призыва `#роль`. Чтобы не
+  выдавать права администратора ради управления 1–2 ролями, введена таблица
+  `role_managers(role_id, user_id)` — отделена от `role_assignments`, чтобы
+  менеджер мог управлять составом роли, не состоя в ней и не получая пинги.
+- Единая проверка прав живёт в `core/roles.py` и используется и в командах
+  бота, и в веб-API (`webapp/api/roles.py`, `webapp/api/chat_users.py`):
+  - `SYSTEM_ROLES` (`admin`, `botowner`) — защищены от удаления,
+    переименования и назначения менеджеров; `botowner` нельзя назначать и
+    отзывать никому (`UNASSIGNABLE_ROLES`).
+  - `can_manage_role(session, user_id, role)` пропускает глобального админа
+    (`is_global_admin`: `OWNER_ID`, `is_superuser` или роль `admin`) либо
+    менеджера этой конкретной роли (включая самоназначение).
+- Команды бота: `/assignrole` и `/revokerole` проверяют `can_manage_role`
+  вместо `admin_required`; для управления менеджерами добавлены
+  `/addrolemanager`, `/removerolemanager` (только админы) и `/listrolemanagers`
+  (доступно всем).
+- Веб-API: `POST/DELETE /api/roles/{role_id}/members` и
+  `POST/DELETE /api/chat-users/{user_id}/roles/{role_id}` работают по
+  `can_manage_role`; `POST/DELETE /api/roles/{role_id}/managers` — только для
+  админов. Ответ `RoleResponse` несёт `manager_count`, `can_manage` и
+  `is_system`, а `RoleWithMembersResponse` — список `managers`. Изменения
+  пишутся в аудит как `role.manager_added` / `role.manager_removed`.
+
 ### История сообщений (`core/messages.py`, таблица `messages`)
 
 Сообщений не хранилось нигде, и прочитать их у Bot API нельзя — метода

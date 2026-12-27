@@ -49,6 +49,8 @@ class EventType(enum.StrEnum):
     ROLE_DELETED = "role.deleted"
     ROLE_ASSIGNED = "role.assigned"
     ROLE_UNASSIGNED = "role.unassigned"
+    ROLE_MANAGER_ADDED = "role.manager_added"
+    ROLE_MANAGER_REMOVED = "role.manager_removed"
     ROLE_MENTIONED = "role.mentioned"
 
     WEBHOOK_CREATED = "webhook.created"
@@ -248,6 +250,18 @@ CORE_EVENTS = (
         template="{actor} снял роль {role} с участника {target}",
         source=EventSource.PANEL,
         chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.ROLE_MANAGER_ADDED,
+        title="Менеджер роли назначен",
+        template="{actor} назначил {target} менеджером роли {role}",
+        source=EventSource.PANEL,
+    ),
+    EventSpec(
+        type=EventType.ROLE_MANAGER_REMOVED,
+        title="Менеджер роли снят",
+        template="{actor} снял {target} с управления ролью {role}",
+        source=EventSource.PANEL,
     ),
     EventSpec(
         type=EventType.ROLE_MENTIONED,

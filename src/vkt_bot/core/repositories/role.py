@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 from vkt_bot.db.repository import AsyncRepository, NotFoundError
 from vkt_bot.core.models import Role
-from vkt_bot.core.models.role import RoleAssignment
+from vkt_bot.core.models.role import RoleAssignment, RoleManager
 
 
 class CreateRoleSchema(BaseModel):
@@ -28,7 +28,7 @@ class RoleRepository(AsyncRepository[Role, UUID, CreateRoleSchema, Any]):
 
 
 class CreateRoleAssignmentSchema(BaseModel):
-    """CreateRoleSchema."""
+    """CreateRoleAssignmentSchema."""
 
     role_id: UUID
     user_id: str
@@ -38,3 +38,16 @@ class RoleAssignmentRepository(
     AsyncRepository[RoleAssignment, int, CreateRoleAssignmentSchema, Any]
 ):
     """RoleAssignment Repository."""
+
+
+class CreateRoleManagerSchema(BaseModel):
+    """CreateRoleManagerSchema."""
+
+    role_id: UUID
+    user_id: str
+
+
+class RoleManagerRepository(
+    AsyncRepository[RoleManager, int, CreateRoleManagerSchema, Any]
+):
+    """RoleManager Repository."""

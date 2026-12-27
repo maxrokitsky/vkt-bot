@@ -21,9 +21,9 @@ from vkt_bot.core.repositories.role import (
     RoleRepository,
 )
 from vkt_bot.core.repositories.user import ChatUserRepository
+from vkt_bot.core.roles import can_manage_role, is_unassignable_role
 from vkt_bot.config import settings
 from vkt_bot.webapp.dependencies import (
-    CurrentAdminUser,
     CurrentOwnerUser,
     CurrentUser,
     SessionDep,
@@ -188,20 +188,12 @@ async def assign_role_to_user(
     user_id: str,
     role_id: UUID,
     session: SessionDep,
-    current_admin: CurrentAdminUser,
+    current_user: CurrentUser,
 ) -> dict[str, str]:
-    """Assign role to chat user. Admin only."""
+    """Assign role to chat user. Admin or role manager."""
     user_repo = ChatUserRepository(session)
     role_repo = RoleRepository(session)
     assignment_repo = RoleAssignmentRepository(session)
-
-    # Check if user exists
-    user = await user_repo.get_or_none(user_id)
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Chat user not found",
-        )
 
     # Check if role exists
     role = await role_repo.get_or_none(role_id)
@@ -209,6 +201,26 @@ async def assign_role_to_user(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Role not found",
+        )
+
+    if is_unassignable_role(role):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This role cannot be assigned",
+        )
+
+    if not await can_manage_role(session, current_user.id, role, user=current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions to manage this role",
+        )
+
+    # Check if user exists
+    user = await user_repo.get_or_none(user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Chat user not found",
         )
 
     # Check if assignment already exists
@@ -235,7 +247,7 @@ async def assign_role_to_user(
     await emit(
         session,
         EventType.ROLE_ASSIGNED,
-        actor=Actor.from_user(current_admin),
+        actor=Actor.from_user(current_user),
         entity=(EntityType.ROLE_ASSIGNMENT, str(assignment.id)),
         payload={
             "role": role.name,
@@ -255,17 +267,31 @@ async def remove_role_from_user(
     user_id: str,
     role_id: UUID,
     session: SessionDep,
-    current_admin: CurrentAdminUser,
+    current_user: CurrentUser,
 ) -> None:
-    """Remove role from chat user. Admin only."""
-    # Find assignment with role eagerly loaded
-    stmt = (
-        sa.select(RoleAssignment)
-        .where(
-            RoleAssignment.role_id == role_id,
-            RoleAssignment.user_id == user_id,
+    """Remove role from chat user. Admin or role manager."""
+    role = await RoleRepository(session).get_or_none(role_id)
+    if not role:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Role not found",
         )
-        .options(selectinload(RoleAssignment.role))
+
+    if is_unassignable_role(role):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This role cannot be revoked",
+        )
+
+    if not await can_manage_role(session, current_user.id, role, user=current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions to manage this role",
+        )
+
+    stmt = sa.select(RoleAssignment).where(
+        RoleAssignment.role_id == role_id,
+        RoleAssignment.user_id == user_id,
     )
     assignment = await session.scalar(stmt)
 
@@ -275,7 +301,6 @@ async def remove_role_from_user(
             detail="User does not have this role",
         )
 
-    role_name = assignment.role.name
     assignment_id = assignment.id
 
     # Delete assignment
@@ -284,9 +309,9 @@ async def remove_role_from_user(
     await emit(
         session,
         EventType.ROLE_UNASSIGNED,
-        actor=Actor.from_user(current_admin),
+        actor=Actor.from_user(current_user),
         entity=(EntityType.ROLE_ASSIGNMENT, str(assignment_id)),
-        payload={"role": role_name, "role_id": str(role_id), "target_id": user_id},
+        payload={"role": role.name, "role_id": str(role_id), "target_id": user_id},
     )
 
     await session.commit()

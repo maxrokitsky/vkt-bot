@@ -11,6 +11,7 @@ import {
   listEventsApiEventsGetOptions,
   listEventTypesApiEventsTypesGetOptions,
   listRolesApiRolesGetOptions,
+  listRolesApiRolesGetQueryKey,
   removeRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteMutation,
   updateChatUserApiChatUsersUserIdPatchMutation,
 } from '@/client/@tanstack/vue-query.gen'
@@ -69,10 +70,7 @@ const { data: user, isPending } = useQuery(
 )
 
 const { data: roles } = useQuery(
-  computed(() => ({
-    ...listRolesApiRolesGetOptions({ query: { page: 1, size: 1000 } }),
-    enabled: isAdmin.value,
-  })),
+  computed(() => listRolesApiRolesGetOptions({ query: { page: 1, size: 1000 } })),
 )
 
 /** Что этот участник делал в панели — журнал уже умеет фильтровать по актору. */
@@ -90,9 +88,16 @@ const eventTitles = computed(
   () => new Map((eventTypes.value ?? []).map((item) => [item.type, item.title])),
 )
 
+const manageableRoleIds = computed(
+  () =>
+    new Set((roles.value?.items ?? []).filter((role) => role.can_manage).map((role) => role.id)),
+)
+
+const canAssignAnyRole = computed(() => manageableRoleIds.value.size > 0)
+
 const availableRoles = computed(() => {
   const assigned = new Set((user.value?.roles ?? []).map((role) => role.id))
-  return (roles.value?.items ?? []).filter((role) => !assigned.has(role.id))
+  return (roles.value?.items ?? []).filter((role) => role.can_manage && !assigned.has(role.id))
 })
 
 const status = computed(() => {
@@ -106,6 +111,7 @@ function invalidateUser() {
   queryClient.invalidateQueries({
     queryKey: getChatUserApiChatUsersUserIdGetQueryKey({ path: { user_id: userId.value } }),
   })
+  queryClient.invalidateQueries({ queryKey: listRolesApiRolesGetQueryKey() })
 }
 
 const assignRole = useMutation({
@@ -191,7 +197,7 @@ function confirmRemoveRole() {
 
     <template v-else-if="user">
       <PageSection title="Роли" description="Упоминание #роли в чате призывает всех её участников">
-        <template v-if="isAdmin" #actions>
+        <template v-if="canAssignAnyRole" #actions>
           <Popover v-model:open="addRoleOpen">
             <PopoverTrigger as-child>
               <Button variant="outline" size="sm" :disabled="!availableRoles.length">
@@ -234,7 +240,7 @@ function confirmRemoveRole() {
               {{ role.name }}
             </RouterLink>
             <button
-              v-if="isAdmin"
+              v-if="manageableRoleIds.has(role.id)"
               type="button"
               class="rounded-full p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
               :aria-label="`Снять роль ${role.name}`"

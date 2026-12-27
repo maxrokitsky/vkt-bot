@@ -18,6 +18,9 @@ class RoleUpdate(BaseModel):
 class RoleResponse(RoleBase):
     id: UUID
     member_count: int
+    manager_count: int
+    can_manage: bool
+    is_system: bool
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -32,7 +35,9 @@ class RoleMemberResponse(BaseModel):
 
 
 class RoleWithMembersResponse(RoleResponse):
+    can_manage_managers: bool
     members: list[RoleMemberResponse]
+    managers: list[RoleMemberResponse]
 
 
 class AddRoleMemberRequest(BaseModel):
