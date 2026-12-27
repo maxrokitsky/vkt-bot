@@ -12,6 +12,12 @@ import type {
   AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostData,
   AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostErrors,
   AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostResponses,
+  CancelReminderApiRemindersReminderIdCancelPostData,
+  CancelReminderApiRemindersReminderIdCancelPostErrors,
+  CancelReminderApiRemindersReminderIdCancelPostResponses,
+  CreateReminderApiRemindersPostData,
+  CreateReminderApiRemindersPostErrors,
+  CreateReminderApiRemindersPostResponses,
   CreateRoleApiRolesPostData,
   CreateRoleApiRolesPostErrors,
   CreateRoleApiRolesPostResponses,
@@ -26,6 +32,9 @@ import type {
   DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData,
   DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteErrors,
   DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponses,
+  DeleteReminderApiRemindersReminderIdDeleteData,
+  DeleteReminderApiRemindersReminderIdDeleteErrors,
+  DeleteReminderApiRemindersReminderIdDeleteResponses,
   DeleteRoleApiRolesRoleIdDeleteData,
   DeleteRoleApiRolesRoleIdDeleteErrors,
   DeleteRoleApiRolesRoleIdDeleteResponses,
@@ -55,6 +64,9 @@ import type {
   GetOverviewApiOverviewGetData,
   GetOverviewApiOverviewGetErrors,
   GetOverviewApiOverviewGetResponses,
+  GetReminderApiRemindersReminderIdGetData,
+  GetReminderApiRemindersReminderIdGetErrors,
+  GetReminderApiRemindersReminderIdGetResponses,
   GetRoleApiRolesRoleIdGetData,
   GetRoleApiRolesRoleIdGetErrors,
   GetRoleApiRolesRoleIdGetResponses,
@@ -110,6 +122,9 @@ import type {
   ListModelsEndpointApiAiModelsGetResponses,
   ListProactiveChatsApiAiProactiveGetData,
   ListProactiveChatsApiAiProactiveGetResponses,
+  ListRemindersApiRemindersGetData,
+  ListRemindersApiRemindersGetErrors,
+  ListRemindersApiRemindersGetResponses,
   ListRolesApiRolesGetData,
   ListRolesApiRolesGetErrors,
   ListRolesApiRolesGetResponses,
@@ -126,6 +141,9 @@ import type {
   LoginApiAuthLoginPostData,
   LoginApiAuthLoginPostErrors,
   LoginApiAuthLoginPostResponses,
+  PauseReminderApiRemindersReminderIdPausePostData,
+  PauseReminderApiRemindersReminderIdPausePostErrors,
+  PauseReminderApiRemindersReminderIdPausePostResponses,
   RegenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePostData,
   RegenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePostErrors,
   RegenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePostResponses,
@@ -138,6 +156,12 @@ import type {
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteData,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteErrors,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponses,
+  ResumeReminderApiRemindersReminderIdResumePostData,
+  ResumeReminderApiRemindersReminderIdResumePostErrors,
+  ResumeReminderApiRemindersReminderIdResumePostResponses,
+  RetryReminderApiRemindersReminderIdRetryPostData,
+  RetryReminderApiRemindersReminderIdRetryPostErrors,
+  RetryReminderApiRemindersReminderIdRetryPostResponses,
   RootGetData,
   RootGetResponses,
   SendMessageApiChatsChatIdSendMessagePostData,
@@ -164,6 +188,9 @@ import type {
   UpdateProactiveChatApiAiProactiveChatsChatIdPutData,
   UpdateProactiveChatApiAiProactiveChatsChatIdPutErrors,
   UpdateProactiveChatApiAiProactiveChatsChatIdPutResponses,
+  UpdateReminderApiRemindersReminderIdPatchData,
+  UpdateReminderApiRemindersReminderIdPatchErrors,
+  UpdateReminderApiRemindersReminderIdPatchResponses,
   UpdateRoleApiRolesRoleIdPatchData,
   UpdateRoleApiRolesRoleIdPatchErrors,
   UpdateRoleApiRolesRoleIdPatchResponses,
@@ -811,6 +838,180 @@ export const getOverviewApiOverviewGet = <ThrowOnError extends boolean = false>(
   >({
     security: [{ scheme: 'bearer', type: 'http' }],
     url: '/api/overview',
+    ...options,
+  })
+
+/**
+ * List Reminders
+ *
+ * Список напоминаний (админам — все, пользователям — свои и с их упоминанием).
+ */
+export const listRemindersApiRemindersGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListRemindersApiRemindersGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    ListRemindersApiRemindersGetResponses,
+    ListRemindersApiRemindersGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders',
+    ...options,
+  })
+
+/**
+ * Create Reminder
+ *
+ * Создать напоминание из веб-панели.
+ */
+export const createReminderApiRemindersPost = <ThrowOnError extends boolean = false>(
+  options: Options<CreateReminderApiRemindersPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    CreateReminderApiRemindersPostResponses,
+    CreateReminderApiRemindersPostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * Delete Reminder
+ *
+ * Удалить запись о напоминании (только администратор).
+ */
+export const deleteReminderApiRemindersReminderIdDelete = <ThrowOnError extends boolean = false>(
+  options: Options<DeleteReminderApiRemindersReminderIdDeleteData, ThrowOnError>,
+) =>
+  (options.client ?? client).delete<
+    DeleteReminderApiRemindersReminderIdDeleteResponses,
+    DeleteReminderApiRemindersReminderIdDeleteErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}',
+    ...options,
+  })
+
+/**
+ * Get Reminder
+ *
+ * Подробная информация о напоминании.
+ */
+export const getReminderApiRemindersReminderIdGet = <ThrowOnError extends boolean = false>(
+  options: Options<GetReminderApiRemindersReminderIdGetData, ThrowOnError>,
+) =>
+  (options.client ?? client).get<
+    GetReminderApiRemindersReminderIdGetResponses,
+    GetReminderApiRemindersReminderIdGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}',
+    ...options,
+  })
+
+/**
+ * Update Reminder
+ *
+ * Изменить напоминание.
+ */
+export const updateReminderApiRemindersReminderIdPatch = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateReminderApiRemindersReminderIdPatchData, ThrowOnError>,
+) =>
+  (options.client ?? client).patch<
+    UpdateReminderApiRemindersReminderIdPatchResponses,
+    UpdateReminderApiRemindersReminderIdPatchErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * Cancel Reminder
+ *
+ * Отменить напоминание.
+ */
+export const cancelReminderApiRemindersReminderIdCancelPost = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<CancelReminderApiRemindersReminderIdCancelPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    CancelReminderApiRemindersReminderIdCancelPostResponses,
+    CancelReminderApiRemindersReminderIdCancelPostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}/cancel',
+    ...options,
+  })
+
+/**
+ * Pause Reminder
+ *
+ * Поставить напоминание на паузу.
+ */
+export const pauseReminderApiRemindersReminderIdPausePost = <ThrowOnError extends boolean = false>(
+  options: Options<PauseReminderApiRemindersReminderIdPausePostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    PauseReminderApiRemindersReminderIdPausePostResponses,
+    PauseReminderApiRemindersReminderIdPausePostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}/pause',
+    ...options,
+  })
+
+/**
+ * Resume Reminder
+ *
+ * Возобновить напоминание с паузы.
+ */
+export const resumeReminderApiRemindersReminderIdResumePost = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<ResumeReminderApiRemindersReminderIdResumePostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    ResumeReminderApiRemindersReminderIdResumePostResponses,
+    ResumeReminderApiRemindersReminderIdResumePostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}/resume',
+    ...options,
+  })
+
+/**
+ * Retry Reminder
+ *
+ * Повторно отправить упавшее напоминание.
+ */
+export const retryReminderApiRemindersReminderIdRetryPost = <ThrowOnError extends boolean = false>(
+  options: Options<RetryReminderApiRemindersReminderIdRetryPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    RetryReminderApiRemindersReminderIdRetryPostResponses,
+    RetryReminderApiRemindersReminderIdRetryPostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/reminders/{reminder_id}/retry',
     ...options,
   })
 

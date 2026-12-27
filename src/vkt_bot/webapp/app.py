@@ -14,6 +14,7 @@ from .api import (
     chats,
     events,
     overview,
+    reminders,
     roles,
     webhooks,
 )
@@ -45,6 +46,7 @@ def create_app(*args, **kwargs) -> FastAPI:  # noqa: ARG001
     app.include_router(events.router)
     app.include_router(api_logs.router)
     app.include_router(overview.router)
+    app.include_router(reminders.router)
     app.include_router(webhooks.router)
     app.include_router(webhooks.public_router)
 

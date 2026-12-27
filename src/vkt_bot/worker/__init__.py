@@ -6,6 +6,13 @@
 """
 
 from .broker import broker_client, create_broker, distributed
+from .reminders import local_reminders
 from .retention import local_retention
 
-__all__ = ("broker_client", "create_broker", "distributed", "local_retention")
+__all__ = (
+    "broker_client",
+    "create_broker",
+    "distributed",
+    "local_reminders",
+    "local_retention",
+)

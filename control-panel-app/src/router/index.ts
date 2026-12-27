@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import {
+  Bell,
   Bot,
   GitBranch,
   Gauge,
@@ -25,6 +26,7 @@ import BotSettingsView from '@/views/BotSettingsView.vue'
 import EventsView from '@/views/EventsView.vue'
 import ApiLogsView from '@/views/ApiLogsView.vue'
 import WebhooksView from '@/views/WebhooksView.vue'
+import RemindersView from '@/views/RemindersView.vue'
 import AiSessionsView from '@/views/AiSessionsView.vue'
 import MainLayout from '@/layouts/MainLayout.vue'
 import { IS_DEV_ENV } from '@/lib/env'
@@ -124,6 +126,23 @@ const router = createRouter({
             width: 'medium',
             requiresAuth: true,
             parent: 'roles',
+          },
+        },
+        {
+          path: 'reminders',
+          name: 'reminders',
+          component: RemindersView,
+          meta: {
+            title: 'Напоминания',
+            description: 'Разовые и повторяющиеся напоминания в чатах и личке',
+            width: 'wide',
+            requiresAuth: true,
+            nav: {
+              group: 'people',
+              order: 4,
+              icon: Bell,
+              keywords: ['напоминания', 'таймер', 'расписание', 'cron'],
+            },
           },
         },
         {

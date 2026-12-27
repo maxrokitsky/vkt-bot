@@ -18,7 +18,7 @@ from vkt_bot.db.session import async_session
 from vkt_bot.app import dispatcher
 from vkt_bot.logging_setup import init_logging
 from vkt_bot.webapp.app import create_app
-from vkt_bot.worker import broker_client, local_retention
+from vkt_bot.worker import broker_client, local_reminders, local_retention
 from .loggers import main_logger
 
 __all__ = (
@@ -46,7 +46,12 @@ async def main() -> None:
         # закрывается последним. Явно, а не через ``lifespans.register``:
         # тот намеренно глотает сбой любой фабрики, а молча подняться без
         # очереди — значит отвечать «не смог» на каждый вопрос агенту.
-        async with broker_client(), local_retention(), background_tasks():
+        async with (
+            broker_client(),
+            local_retention(),
+            local_reminders(),
+            background_tasks(),
+        ):
             await dispatcher.run()
     except asyncio.CancelledError:
         sys.stdout.write("\r")

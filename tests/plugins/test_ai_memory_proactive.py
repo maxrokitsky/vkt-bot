@@ -352,7 +352,7 @@ class TestAiWebPanelApi:
         # Поштучное отключение и включение инструментов.
         tools_before = await client.get("/api/ai/tools", headers=admin_headers)
         assert tools_before.status_code == 200
-        assert len(tools_before.json()) == 13
+        assert len(tools_before.json()) == 16
 
         toggle_off = await client.put(
             "/api/ai/tools/recent_events",

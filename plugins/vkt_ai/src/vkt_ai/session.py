@@ -25,6 +25,7 @@ from vkt_agent import AgentActor, AgentDeps
 from vkt_bot.core.events import Actor, emit
 from vkt_bot.core.messages import history_enabled
 from vkt_bot.core.models.role import Role, RoleAssignment
+from vkt_bot.core.reminders import get_bot_timezone
 from vkt_bot.core.repositories.user import ChatUserRepository
 from vkt_bot.core.threads import ensure_thread_for_message
 from vkt_bot.db.session import async_session
@@ -139,7 +140,22 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
             history_enabled=await history_enabled(db, request.chat_id),
         )
 
-        prompt = request.question
+        tz = await get_bot_timezone(db)
+        now_local = datetime.datetime.now(tz)
+        weekdays = (
+            "понедельник",
+            "вторник",
+            "среда",
+            "четверг",
+            "пятница",
+            "суббота",
+            "воскресенье",
+        )
+        current_time_str = (
+            f"{now_local.strftime('%Y-%m-%d %H:%M:%S')} "
+            f"({weekdays[now_local.weekday()]}), часовой пояс: {tz.key}"
+        )
+
         if not history:
             memory = await load_memory_snapshot(db, request.chat_id)
             if request.chat_is_thread:
@@ -169,6 +185,14 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
                 static_context=memory.static_context,
                 chat_memory=memory.chat_memory,
                 actor=f"{actor.display_name} (id: {actor.user_id})",
+                current_time=current_time_str,
+            )
+        else:
+            prompt = build_prompt(
+                request.question,
+                None,
+                request.quoted,
+                current_time=current_time_str,
             )
 
         # В проактивной сессии мутирующие инструменты отключены: бот может

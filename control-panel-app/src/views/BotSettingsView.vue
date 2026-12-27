@@ -19,6 +19,7 @@ import {
   CollapsibleTrigger,
 } from '@/components/ui/collapsible'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
@@ -26,6 +27,7 @@ import { formatDateTime } from '@/lib/format'
 
 const START_MESSAGE = 'start_message'
 const THREADS_AUTOSUBSCRIBE = 'threads_autosubscribe'
+const DEFAULT_TIMEZONE = 'default_timezone'
 const TRUE_VALUES = new Set(['1', 'true', 'yes', 'on'])
 const FALSE_VALUES = new Set(['0', 'false', 'no', 'off'])
 
@@ -59,9 +61,19 @@ const autosubscribe = computed(() => {
   return true
 })
 
+const timezoneDraft = ref<string | null>(null)
+const timezoneValue = computed(() => {
+  if (timezoneDraft.value !== null) return timezoneDraft.value
+  const row = allSettings.value?.find((setting) => setting.key === DEFAULT_TIMEZONE)
+  return row?.value || 'Europe/Moscow'
+})
+
 const otherSettings = computed(() =>
   (allSettings.value ?? []).filter(
-    (setting) => setting.key !== START_MESSAGE && setting.key !== THREADS_AUTOSUBSCRIBE,
+    (setting) =>
+      setting.key !== START_MESSAGE &&
+      setting.key !== THREADS_AUTOSUBSCRIBE &&
+      setting.key !== DEFAULT_TIMEZONE,
   ),
 )
 
@@ -80,6 +92,25 @@ const update = useMutation({
 
 function saveStartMessage() {
   update.mutate({ path: { key: START_MESSAGE }, body: { value: text.value } })
+}
+
+function saveTimezone() {
+  const val = timezoneValue.value.trim()
+  if (!val) return
+  update.mutate(
+    {
+      path: { key: DEFAULT_TIMEZONE },
+      body: {
+        value: val,
+        description: 'Единый часовой пояс бота (IANA, используется в напоминаниях и ИИ-агенте)',
+      },
+    },
+    {
+      onSuccess: () => {
+        timezoneDraft.value = null
+      },
+    },
+  )
 }
 
 function toggleAutosubscribe(value: boolean) {
@@ -129,6 +160,34 @@ function toggleAutosubscribe(value: boolean) {
           :disabled="update.isPending.value"
           @update:model-value="toggleAutosubscribe"
         />
+      </FieldRow>
+    </PageSection>
+
+    <PageSection title="Часовой пояс" description="Единая таймзона для напоминаний и агента">
+      <Skeleton v-if="allPending" class="h-16 w-full" />
+      <FieldRow
+        v-else
+        label="Часовой пояс (IANA)"
+        description="Например Europe/Moscow, Asia/Yekaterinburg, UTC. Применяется к расписаниям и интерпретации времени."
+        for="default-timezone"
+      >
+        <div class="flex items-center gap-2">
+          <Input
+            id="default-timezone"
+            :model-value="timezoneValue"
+            class="w-48 font-mono text-sm"
+            placeholder="Europe/Moscow"
+            @update:model-value="timezoneDraft = String($event)"
+          />
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="update.isPending.value || timezoneDraft === null"
+            @click="saveTimezone"
+          >
+            Сохранить
+          </Button>
+        </div>
       </FieldRow>
     </PageSection>
 
