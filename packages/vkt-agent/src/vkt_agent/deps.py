@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
@@ -57,3 +58,7 @@ class AgentDeps:
     #: Есть ли в этом чате записанная история сообщений. Выключенная
     #: запись — не ошибка, но агент обязан сказать об этом прямо.
     history_enabled: bool = True
+    #: Блокировка доступа к общей ``AsyncSession``: pydantic-ai запускает
+    #: параллельные вызовы инструментов через ``asyncio.gather``, а одна
+    #: SQLAlchemy-сессия не допускает одновременных ``execute`` / ``flush``.
+    db_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)

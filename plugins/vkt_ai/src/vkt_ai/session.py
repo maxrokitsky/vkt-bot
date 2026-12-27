@@ -193,6 +193,9 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
                     on_step=activity.on_step,
                 )
 
+        if not db.is_active:
+            await db.rollback()
+
         for message in result.messages:
             db.add(_stored(row.id, message))
         await sessions.finish(

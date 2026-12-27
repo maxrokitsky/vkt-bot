@@ -107,6 +107,45 @@ class TestRoleActionTools:
         ).run(deps, "сними")
         assert "снята" in res_revoke.output
 
+    async def test_parallel_mutating_tool_calls_do_not_collide_on_session(
+        self, session: AsyncSession, fake_bot: FakeBot
+    ) -> None:
+        """Два параллельных вызова инструментов в одном ходе модели не роняют AsyncSession."""
+        from pydantic_ai.messages import TextPart
+
+        await create_chat_user(session, "admin1", is_superuser=True)
+        await create_chat_user(session, "u2")
+        await create_role(session, "qa")
+        await create_role(session, "dev")
+        await session.commit()
+
+        def parallel_step(messages: list[Any], info: AgentInfo) -> ModelResponse:  # noqa: ARG001
+            if len(messages) == 1:
+                return ModelResponse(
+                    parts=[
+                        ToolCallPart(
+                            tool_name="assign_role",
+                            args={"user_id": "u2", "role": "qa"},
+                        ),
+                        ToolCallPart(
+                            tool_name="assign_role",
+                            args={"user_id": "u2", "role": "dev"},
+                        ),
+                    ]
+                )
+            return ModelResponse(parts=[TextPart("Готово")])
+
+        runner = AgentRunner(
+            FunctionModel(parallel_step),
+            registry=registry,
+            instructions="Ты бот",
+            policy=Policy(auto_approve_mutations=True),
+        )
+        deps = _deps(session, fake_bot, user_id="admin1", is_admin=True)
+        res = await runner.run(deps, "назначь qa и dev")
+        assert res.ok
+        assert res.output == "Готово"
+
     async def test_role_manager_can_assign_managed_role(
         self, session: AsyncSession, fake_bot: FakeBot
     ) -> None:

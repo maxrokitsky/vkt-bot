@@ -151,7 +151,8 @@ def _guard(
             # Подтверждение кнопкой — вторая фаза. Механика pydantic-ai
             # уже здесь: вызов уходит в отложенные и ждёт решения.
             raise ApprovalRequired
-        return await func(ctx, *args, **kwargs)
+        async with ctx.deps.db_lock:
+            return await func(ctx, *args, **kwargs)
 
     return guarded
 
