@@ -413,6 +413,8 @@ class WebhookInfoHandler(CommandHandler):
 @dispatcher.register_handler
 class WebhookConfirmationHandler(BotButtonCommandHandler):
     async def callback(self, bot: VKTeams, event: CallbackQueryEvent) -> None:
+        if not event.payload.callbackData.startswith("{"):
+            return
         from pydantic import TypeAdapter
 
         ta: TypeAdapter[CallbackData] = TypeAdapter(CallbackData)

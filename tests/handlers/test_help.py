@@ -6,7 +6,6 @@ import json
 from typing import TYPE_CHECKING
 
 from vkt_bot.core.constants import DEFAULT_START_MESSAGE
-from vkt_bot.core.handlers.callback import ShowCommandsCallbackData
 from vkt_bot.core.handlers.help import (
     DeleteRoleConfirmation,
     HelpHandler,
@@ -35,7 +34,7 @@ class TestHelpHandler:
             make_event("new_message", text="/start"), dispatcher
         )
 
-    async def test_sends_help_message(
+    async def test_sends_help_message_without_menu_button_in_group(
         self, dispatcher: Dispatcher, fake_bot: FakeBot
     ) -> None:
         event = make_event("new_message", text="/help")
@@ -45,17 +44,42 @@ class TestHelpHandler:
         assert call.chat_id == "681869378@chat.agent"
         assert call.text == help_msg
         assert call.kwargs["parse_mode"] == "MarkdownV2"
+        assert call.kwargs.get("inline_keyboard_markup") is None
+
+    async def test_sends_help_message_with_menu_button_in_private(
+        self, dispatcher: Dispatcher, fake_bot: FakeBot
+    ) -> None:
+        event = make_event("new_message_private", text="/help")
+        await HelpHandler.handle(event, dispatcher)
+
+        (call,) = fake_bot.sent
+        assert call.text == help_msg
+        keyboard = json.loads(call.kwargs["inline_keyboard_markup"])
+        assert keyboard[0][0]["text"] == "Открыть меню"
+        assert keyboard[0][0]["callbackData"] == "m:open"
 
     def test_help_message_lists_main_commands(self) -> None:
-        for command in ("/start", "/help", "/listroles", "/createrole"):
+        for command in ("/start", "/menu", "/help", "/listroles", "/createrole"):
             assert command in help_msg
 
 
 class TestStartHandler:
-    """``/start``."""
+    """``/start`` (только в личных чатах)."""
 
-    def test_matches_start_command(self, dispatcher: Dispatcher) -> None:
-        assert StartHandler.check(make_event("new_message", text="/start"), dispatcher)
+    def test_matches_start_command_in_private(self, dispatcher: Dispatcher) -> None:
+        assert StartHandler.check(
+            make_event("new_message_private", text="/start"), dispatcher
+        )
+
+    def test_ignores_start_command_in_group(self, dispatcher: Dispatcher) -> None:
+        assert not StartHandler.check(
+            make_event("new_message", text="/start"), dispatcher
+        )
+
+    def test_ignores_start_command_in_thread(self, dispatcher: Dispatcher) -> None:
+        assert not StartHandler.check(
+            make_event("new_message_in_thread", text="/start"), dispatcher
+        )
 
     async def test_sends_default_message(
         self,
@@ -63,7 +87,7 @@ class TestStartHandler:
         fake_bot: FakeBot,
         session_factory: object,
     ) -> None:
-        event = make_event("new_message", text="/start")
+        event = make_event("new_message_private", text="/start")
         await StartHandler.handle(event, dispatcher)
 
         (call,) = fake_bot.sent
@@ -78,26 +102,27 @@ class TestStartHandler:
         await BotSettingsRepository(session).set_value("start_message", "Своё привет")
         await session.commit()
 
-        await StartHandler.handle(make_event("new_message", text="/start"), dispatcher)
+        await StartHandler.handle(
+            make_event("new_message_private", text="/start"), dispatcher
+        )
 
         assert fake_bot.texts == ["Своё привет"]
 
-    async def test_attaches_show_commands_button(
+    async def test_attaches_open_menu_button(
         self,
         dispatcher: Dispatcher,
         fake_bot: FakeBot,
         session_factory: object,
     ) -> None:
-        event = make_event("new_message", text="/start")
+        event = make_event("new_message_private", text="/start")
         await StartHandler.handle(event, dispatcher)
 
         keyboard = json.loads(fake_bot.sent[0].kwargs["inline_keyboard_markup"])
         (row,) = keyboard
         (button,) = row
-        assert button["text"] == "Показать команды"
-        callback = ShowCommandsCallbackData.model_validate_json(button["callbackData"])
-        assert callback.command == "start__showcommands"
-        assert callback.requested_by == "1234567890"
+        assert button["text"] == "Открыть меню"
+        assert button["callbackData"] == "m:open"
+        assert button["style"] == "primary"
 
 
 class TestShowCommandsCallback:

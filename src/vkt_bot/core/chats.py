@@ -6,10 +6,73 @@ from typing import TYPE_CHECKING
 import sqlalchemy as sa
 
 from vkteams_client.enums import ChatType
-from vkt_bot.core.models import Chat, ChatUser
+from vkt_bot.core.models import Chat, ChatMembership, ChatUser, Thread
+from vkt_bot.utils.links import extract_chat_stamp
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+def not_a_thread_condition() -> sa.ColumnElement[bool]:
+    """Исключить обсуждения (threads), оставив личные чаты, группы и каналы.
+
+    Обсуждения приходят как ``ChatType.GROUP`` без ``title`` и получают отказ
+    на ``chats/getInfo`` (негативный кэш: ``title IS NULL`` и ``info_updated_at``
+    задан). Личные чаты всегда сохраняются.
+    """
+    thread_ids = sa.select(Thread.thread_id)
+    return sa.and_(
+        Chat.id.not_in(thread_ids),
+        sa.or_(
+            Chat.type == ChatType.PRIVATE,
+            Chat.title.is_not(None),
+            Chat.info_updated_at.is_(None),
+        ),
+    )
+
+
+async def find_chat_by_ref(session: AsyncSession, raw_ref: str) -> Chat | None:
+    """Найти чат по ссылке-приглашению (``myteam.mail.ru`` / ``icq.com``) или ``chatId``."""
+    cleaned = raw_ref.strip()
+    if not cleaned:
+        return None
+
+    direct = await session.get(Chat, cleaned)
+    if direct is not None:
+        return direct
+
+    stamp = extract_chat_stamp(cleaned)
+    if not stamp:
+        return None
+
+    chats_with_links = (
+        await session.scalars(sa.select(Chat).where(Chat.invite_link.is_not(None)))
+    ).all()
+    for chat in chats_with_links:
+        if extract_chat_stamp(chat.invite_link) == stamp:
+            return chat
+    return None
+
+
+async def can_view_chat(
+    session: AsyncSession,
+    user_id: str,
+    chat_id: str,
+    *,
+    is_admin: bool = False,
+) -> bool:
+    """Может ли пользователь просматривать чат (админ или участник чата)."""
+    if is_admin:
+        return True
+    row = await session.scalar(
+        sa.select(ChatMembership.id)
+        .where(
+            ChatMembership.chat_id == chat_id,
+            ChatMembership.user_id == user_id,
+        )
+        .limit(1)
+    )
+    return row is not None
 
 
 def format_chat_title(chat: Chat, user: ChatUser | None = None) -> str | None:

@@ -322,6 +322,37 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   `is_system`, а `RoleWithMembersResponse` — список `managers`. Изменения
   пишутся в аудит как `role.manager_added` / `role.manager_removed`.
 
+### Интерактивное меню (`core/menu/`, `core/handlers/menu.py`, таблица `menu_sessions`)
+
+- Меню работает **только в личном чате** (`Filter.private` в `vkt_dispatcher.filters`,
+  `ChatTypeFilter`): `/menu` и `/start` в группах и обсуждениях игнорируются;
+  `/help` в группах отдаёт текст без кнопок, а в ЛС — с кнопкой «Открыть меню»
+  (`m:open`).
+- **Одно сообщение-инстанс**: вся навигация, тумблеры и подтверждения обновляют
+  одно сообщение через `messages/editText` и закрывают спиннер через
+  `answerCallbackQuery`. В VK Teams API пустой массив `inlineKeyboardMarkup=[]`
+  отвергается (`array has too few items`), поэтому при закрытии меню передаётся
+  `inline_keyboard_markup=None`.
+- **Состояние (`MenuSession`)**: хранится в таблице `menu_sessions` с TTL 30 мин
+  (5 мин для ожидания текстового ввода `awaiting_input`). Просроченные сессии
+  чистятся в общей суточной задаче (`core/events/retention.py`).
+- **Перехват текстового ввода (`MenuInputMiddleware`)**: подключён в
+  `dispatcher.event_middlewares` сразу после `CreateChatMiddleware`. При активном
+  `awaiting_input` в ЛС не-командное сообщение обрабатывается формой меню и **не
+  доходит до `call_next()`**, чтобы на него не отвечал `AgentConversationHandler`
+  и прочие хендлеры. Команды `/cancel`, `/menu`, `/start` сбрасывают ожидание.
+- **Компактный `callbackData`**: префикс `m:<action>[:<args>]` (обработчик
+  `MenuCallbackHandler` с `Filter.private & CallbackDataRegexpFilter(r"^m:")`),
+  выбранные сущности и срезы списков лежат в `MenuSession.state`. Старые
+  JSON-колбэки (`help.py`, `roles.py`, `webhooks.py`) пропускают всё, что не
+  начинается с `{`.
+- **Скрытие тредов в списках чатов**: `core/chats.py:not_a_thread_condition()`
+  используется и в меню (`screens/chats.py`), и в `GET /api/chats` — исключает
+  обсуждения из `threads` и безымянные группы с негативным кэшем
+  (`title IS NULL` при заданном `info_updated_at`), сохраняя личные чаты и группы.
+- Схема экранов и план: [docs/menu-flows.md](docs/menu-flows.md),
+  [docs/menu-implementation-plan.md](docs/menu-implementation-plan.md).
+
 ### История сообщений (`core/messages.py`, таблица `messages`)
 
 Сообщений не хранилось нигде, и прочитать их у Bot API нельзя — метода
@@ -459,10 +490,12 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 Вложения, упоминания, пересылки и ответы приходят не в `text`, а
 отдельными частями. Формы взяты из `schemas.json` первоисточника.
 
-- `NewMessagePayload.parts` — дискриминированное объединение по `type`,
-  плюс `UnknownPart` про запас. **Запас обязателен:** новый тип части не
-  должен ронять разбор всего события, иначе бот молчал бы вместо того,
-  чтобы ответить на остальное.
+- `NewMessagePayload.parts` — дискриминированное объединение по `type`
+  (включая `InlineKeyboardMarkupPart` для `type: "inlineKeyboardMarkup"`,
+  которое приходит в `callbackQuery.payload.message.parts` со списком рядов
+  кнопок в `payload`), плюс `UnknownPart` про запас (`payload: Any`). **Запас
+  обязателен:** новый тип части не должен ронять разбор всего события, иначе
+  бот молчал бы вместо того, чтобы ответить на остальное.
 - `payload.mentions` — единственный источник `userId` у упоминания:
   разметка `format.mention` несёт только смещение и длину.
 - `payload.files` и `parts_of(kind, model)` — остальное по типам.

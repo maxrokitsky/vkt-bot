@@ -146,6 +146,22 @@ class ReplyPart(BaseModel):
     payload: QuotedPayload
 
 
+class InlineKeyboardButton(BaseModel):
+    """Кнопка встроенной клавиатуры в части ``inlineKeyboardMarkup``."""
+
+    text: str
+    callbackData: str | None = None
+    url: str | None = None
+    style: str | None = None
+
+
+class InlineKeyboardMarkupPart(BaseModel):
+    """Встроенная клавиатура сообщения (приходит в ``callbackQuery.payload.message.parts``)."""
+
+    type: Literal[Parts.INLINE_KEYBOARD_MARKUP]
+    payload: list[list[InlineKeyboardButton]] = Field(default_factory=list)
+
+
 class UnknownPart(BaseModel):
     """Часть неизвестного типа.
 
@@ -156,7 +172,7 @@ class UnknownPart(BaseModel):
     """
 
     type: str
-    payload: dict[str, Any] = Field(default_factory=dict)
+    payload: Any = Field(default_factory=dict)
 
 
 #: Известные части. Дискриминатор по ``type`` — разбор идёт сразу в нужную
@@ -169,6 +185,7 @@ type KnownPart = Annotated[
         MentionPart,
         ForwardPart,
         ReplyPart,
+        InlineKeyboardMarkupPart,
     ],
     Field(discriminator="type"),
 ]

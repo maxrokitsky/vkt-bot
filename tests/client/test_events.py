@@ -137,6 +137,39 @@ class TestParts:
 
         assert [part.type for part in payload.parts] == ["file", "mention"]
 
+    def test_inline_keyboard_markup_part_in_callback_message(self) -> None:
+        event = make_event(
+            "callback_query",
+            message={
+                "parts": [
+                    {
+                        "type": "inlineKeyboardMarkup",
+                        "payload": [
+                            [
+                                {
+                                    "text": "Открыть меню",
+                                    "callbackData": "m:open",
+                                    "style": "primary",
+                                }
+                            ]
+                        ],
+                    }
+                ]
+            },
+        )
+        part = event.payload.message.parts[0]
+        assert part.type == "inlineKeyboardMarkup"
+        assert part.payload[0][0].text == "Открыть меню"
+        assert part.payload[0][0].callbackData == "m:open"
+
+    def test_unknown_part_with_list_payload_does_not_fail(self) -> None:
+        event = make_event(
+            "new_message_with_parts",
+            parts=[{"type": "futureWidget", "payload": [1, 2, 3]}],
+        )
+        assert event.payload.parts[0].type == "futureWidget"
+        assert event.payload.parts[0].payload == [1, 2, 3]
+
     def test_file_payload(self) -> None:
         file = make_event("new_message_with_parts").payload.files[0]
 
