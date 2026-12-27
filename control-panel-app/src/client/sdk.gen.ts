@@ -23,6 +23,9 @@ import type {
   CreateWebhookGlWebhooksPostResponses,
   DeleteApiLogsApiApiLogsDeleteData,
   DeleteApiLogsApiApiLogsDeleteResponses,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteErrors,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponses,
   DeleteRoleApiRolesRoleIdDeleteData,
   DeleteRoleApiRolesRoleIdDeleteErrors,
   DeleteRoleApiRolesRoleIdDeleteResponses,
@@ -58,6 +61,8 @@ import type {
   GetSessionApiAiSessionsSessionIdGetData,
   GetSessionApiAiSessionsSessionIdGetErrors,
   GetSessionApiAiSessionsSessionIdGetResponses,
+  GetSettingsEndpointApiAiSettingsGetData,
+  GetSettingsEndpointApiAiSettingsGetResponses,
   GetStatusApiAiStatusGetData,
   GetStatusApiAiStatusGetResponses,
   GetUsageApiAiUsageGetData,
@@ -98,12 +103,21 @@ import type {
   ListEventsApiEventsGetResponses,
   ListEventTypesApiEventsTypesGetData,
   ListEventTypesApiEventsTypesGetResponses,
+  ListMemoriesApiAiMemoriesGetData,
+  ListMemoriesApiAiMemoriesGetResponses,
+  ListModelsEndpointApiAiModelsGetData,
+  ListModelsEndpointApiAiModelsGetErrors,
+  ListModelsEndpointApiAiModelsGetResponses,
+  ListProactiveChatsApiAiProactiveGetData,
+  ListProactiveChatsApiAiProactiveGetResponses,
   ListRolesApiRolesGetData,
   ListRolesApiRolesGetErrors,
   ListRolesApiRolesGetResponses,
   ListSessionsApiAiSessionsGetData,
   ListSessionsApiAiSessionsGetErrors,
   ListSessionsApiAiSessionsGetResponses,
+  ListToolsEndpointApiAiToolsGetData,
+  ListToolsEndpointApiAiToolsGetResponses,
   ListWebhooksApiWebhooksGetData,
   ListWebhooksApiWebhooksGetResponses,
   ListWebhooksGlWebhooksGetData,
@@ -129,18 +143,36 @@ import type {
   SendMessageApiChatsChatIdSendMessagePostData,
   SendMessageApiChatsChatIdSendMessagePostErrors,
   SendMessageApiChatsChatIdSendMessagePostResponses,
+  TestConnectionEndpointApiAiSettingsTestPostData,
+  TestConnectionEndpointApiAiSettingsTestPostErrors,
+  TestConnectionEndpointApiAiSettingsTestPostResponses,
   TriggerWebhookGlWebhooksWebhookIdTriggerPostData,
   TriggerWebhookGlWebhooksWebhookIdTriggerPostErrors,
   TriggerWebhookGlWebhooksWebhookIdTriggerPostResponses,
   UpdateBotSettingApiBotSettingsKeyPutData,
   UpdateBotSettingApiBotSettingsKeyPutErrors,
   UpdateBotSettingApiBotSettingsKeyPutResponses,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutData,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutErrors,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponses,
   UpdateChatUserApiChatUsersUserIdPatchData,
   UpdateChatUserApiChatUsersUserIdPatchErrors,
   UpdateChatUserApiChatUsersUserIdPatchResponses,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutData,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutErrors,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutResponses,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutData,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutErrors,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutResponses,
   UpdateRoleApiRolesRoleIdPatchData,
   UpdateRoleApiRolesRoleIdPatchErrors,
   UpdateRoleApiRolesRoleIdPatchResponses,
+  UpdateSettingsEndpointApiAiSettingsPutData,
+  UpdateSettingsEndpointApiAiSettingsPutErrors,
+  UpdateSettingsEndpointApiAiSettingsPutResponses,
+  UpdateToolEndpointApiAiToolsToolNamePutData,
+  UpdateToolEndpointApiAiToolsToolNamePutErrors,
+  UpdateToolEndpointApiAiToolsToolNamePutResponses,
   UpdateWebhookApiWebhooksWebhookIdPutData,
   UpdateWebhookApiWebhooksWebhookIdPutErrors,
   UpdateWebhookApiWebhooksWebhookIdPutResponses,
@@ -931,10 +963,7 @@ export const healthHealthGet = <ThrowOnError extends boolean = false>(
 /**
  * Get Status
  *
- * Включён ли агент и с какими лимитами.
- *
- * Панель без этого не отличила бы «агента выключили» от «никто ещё не
- * спрашивал»: и там, и там пустой список.
+ * Включён ли агент и с какими основными параметрами.
  */
 export const getStatusApiAiStatusGet = <ThrowOnError extends boolean = false>(
   options?: Options<GetStatusApiAiStatusGetData, ThrowOnError>,
@@ -946,12 +975,245 @@ export const getStatusApiAiStatusGet = <ThrowOnError extends boolean = false>(
   })
 
 /**
+ * Get Settings Endpoint
+ *
+ * Полные настройки ИИ-агента (только админ).
+ */
+export const getSettingsEndpointApiAiSettingsGet = <ThrowOnError extends boolean = false>(
+  options?: Options<GetSettingsEndpointApiAiSettingsGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    GetSettingsEndpointApiAiSettingsGetResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/settings',
+    ...options,
+  })
+
+/**
+ * Update Settings Endpoint
+ *
+ * Обновить настройки ИИ-агента без перезапуска бота (только админ).
+ */
+export const updateSettingsEndpointApiAiSettingsPut = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateSettingsEndpointApiAiSettingsPutData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateSettingsEndpointApiAiSettingsPutResponses,
+    UpdateSettingsEndpointApiAiSettingsPutErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/settings',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * Test Connection Endpoint
+ *
+ * Проверить подключение к LLM-шлюзу и модели (только админ).
+ */
+export const testConnectionEndpointApiAiSettingsTestPost = <ThrowOnError extends boolean = false>(
+  options: Options<TestConnectionEndpointApiAiSettingsTestPostData, ThrowOnError>,
+) =>
+  (options.client ?? client).post<
+    TestConnectionEndpointApiAiSettingsTestPostResponses,
+    TestConnectionEndpointApiAiSettingsTestPostErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/settings/test',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * List Models Endpoint
+ *
+ * Список доступных моделей с настроенного шлюза (только админ).
+ */
+export const listModelsEndpointApiAiModelsGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListModelsEndpointApiAiModelsGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    ListModelsEndpointApiAiModelsGetResponses,
+    ListModelsEndpointApiAiModelsGetErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/models',
+    ...options,
+  })
+
+/**
+ * List Tools Endpoint
+ *
+ * Список всех зарегистрированных инструментов агента (только админ).
+ */
+export const listToolsEndpointApiAiToolsGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListToolsEndpointApiAiToolsGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<ListToolsEndpointApiAiToolsGetResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/tools',
+    ...options,
+  })
+
+/**
+ * Update Tool Endpoint
+ *
+ * Включить или выключить конкретный инструмент агента (только админ).
+ */
+export const updateToolEndpointApiAiToolsToolNamePut = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateToolEndpointApiAiToolsToolNamePutData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateToolEndpointApiAiToolsToolNamePutResponses,
+    UpdateToolEndpointApiAiToolsToolNamePutErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/tools/{tool_name}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * List Memories
+ *
+ * Глобальная память и список памяти по чатам (только админ).
+ */
+export const listMemoriesApiAiMemoriesGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListMemoriesApiAiMemoriesGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<ListMemoriesApiAiMemoriesGetResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/memories',
+    ...options,
+  })
+
+/**
+ * Update Global Memory
+ *
+ * Обновить глобальную память агента (только админ).
+ */
+export const updateGlobalMemoryApiAiMemoriesGlobalPut = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateGlobalMemoryApiAiMemoriesGlobalPutData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateGlobalMemoryApiAiMemoriesGlobalPutResponses,
+    UpdateGlobalMemoryApiAiMemoriesGlobalPutErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/memories/global',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * Delete Chat Memory
+ *
+ * Очистить память конкретного чата (только админ).
+ */
+export const deleteChatMemoryApiAiMemoriesChatsChatIdDelete = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData, ThrowOnError>,
+) =>
+  (options.client ?? client).delete<
+    DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponses,
+    DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/memories/chats/{chat_id}',
+    ...options,
+  })
+
+/**
+ * Update Chat Memory
+ *
+ * Обновить динамическую память и/или статический контекст чата (только админ).
+ */
+export const updateChatMemoryApiAiMemoriesChatsChatIdPut = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateChatMemoryApiAiMemoriesChatsChatIdPutData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponses,
+    UpdateChatMemoryApiAiMemoriesChatsChatIdPutErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/memories/chats/{chat_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
+ * List Proactive Chats
+ *
+ * Список чатов (личные и группы, без обсуждений) с флагом проактивности и памятью.
+ */
+export const listProactiveChatsApiAiProactiveGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListProactiveChatsApiAiProactiveGetData, ThrowOnError>,
+) =>
+  (options?.client ?? client).get<
+    ListProactiveChatsApiAiProactiveGetResponses,
+    unknown,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/proactive',
+    ...options,
+  })
+
+/**
+ * Update Proactive Chat
+ *
+ * Включить или выключить проактивный режим для чата (только админ).
+ */
+export const updateProactiveChatApiAiProactiveChatsChatIdPut = <
+  ThrowOnError extends boolean = false,
+>(
+  options: Options<UpdateProactiveChatApiAiProactiveChatsChatIdPutData, ThrowOnError>,
+) =>
+  (options.client ?? client).put<
+    UpdateProactiveChatApiAiProactiveChatsChatIdPutResponses,
+    UpdateProactiveChatApiAiProactiveChatsChatIdPutErrors,
+    ThrowOnError
+  >({
+    security: [{ scheme: 'bearer', type: 'http' }],
+    url: '/api/ai/proactive/chats/{chat_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  })
+
+/**
  * List Sessions
  *
  * Диалоги с агентом.
- *
- * Админ видит все, остальные — только свои: фильтр по участнику для них
- * не расширяет выдачу, а сужает её внутри собственных сессий.
  */
 export const listSessionsApiAiSessionsGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListSessionsApiAiSessionsGetData, ThrowOnError>,
@@ -988,10 +1250,6 @@ export const getSessionApiAiSessionsSessionIdGet = <ThrowOnError extends boolean
  * Get Usage
  *
  * Расход токенов за период.
- *
- * Админ видит всех, обычный участник — только себя. Топы у него пустые
- * не потому, что данных нет, а потому что чужой расход — это чужая
- * активность.
  */
 export const getUsageApiAiUsageGet = <ThrowOnError extends boolean = false>(
   options?: Options<GetUsageApiAiUsageGetData, ThrowOnError>,

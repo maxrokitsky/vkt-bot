@@ -18,9 +18,11 @@ import TablePagination from '@/components/data/TablePagination.vue'
 import CopyableId from '@/components/data/CopyableId.vue'
 import StatTile from '@/components/data/StatTile.vue'
 import AiUsageChart from '@/components/AiUsageChart.vue'
+import AiSettingsPanel from '@/components/AiSettingsPanel.vue'
+import AiMemoryProactivePanel from '@/components/AiMemoryProactivePanel.vue'
+import AiToolsPanel from '@/components/AiToolsPanel.vue'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Progress } from '@/components/ui/progress'
 import {
   Select,
   SelectContent,
@@ -36,6 +38,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useListQuery } from '@/composables/useListQuery'
 import {
@@ -56,17 +59,13 @@ const isAdmin = computed(() => authStore.isAdmin)
 const { page, pageSize } = useListQuery({ size: 25 })
 const status = ref<SessionStatus | typeof ALL>(ALL)
 const selectedId = ref<string | null>(null)
+const activeTab = ref('sessions')
 
-// `useListQuery` сбрасывает страницу только на поиске. Без этого выбор
-// состояния на пятой странице показывал бы пустой список при наличии
-// результатов.
 watch(status, () => {
   page.value = 1
 })
 
-/** Без статуса пустой список не отличить от выключенного агента. */
 const { data: agent } = useQuery(getStatusApiAiStatusGetOptions())
-
 const { data: usage } = useQuery(getUsageApiAiUsageGetOptions({ query: { days: DAYS } }))
 
 const { data, isPending, isError, refetch } = useQuery(
@@ -81,7 +80,6 @@ const { data, isPending, isError, refetch } = useQuery(
   ),
 )
 
-/** Карточка диалога грузится по требованию: истории бывают длинные. */
 const { data: detail, isPending: detailPending } = useQuery(
   computed(() => ({
     ...getSessionApiAiSessionsSessionIdGetOptions({
@@ -92,16 +90,8 @@ const { data: detail, isPending: detailPending } = useQuery(
 )
 
 const totals = computed(() => usage.value?.totals)
-
-/** Расход считаем в обе стороны: платят и за вход, и за выход. */
 const totalTokens = computed(() =>
   totals.value ? totals.value.tokens_in + totals.value.tokens_out : 0,
-)
-
-const budget = computed(() => usage.value?.daily_token_budget ?? 0)
-const spentToday = computed(() => usage.value?.spent_today ?? 0)
-const budgetPercent = computed(() =>
-  budget.value > 0 ? Math.min(100, Math.round((spentToday.value / budget.value) * 100)) : 0,
 )
 
 function open(session: AgentSessionResponse) {
@@ -119,195 +109,206 @@ function open(session: AgentSessionResponse) {
       <AlertDescription>
         {{
           agent.configured
-            ? 'Настройки на месте, но агент выключен настройкой ai_enabled — команда /ai не отвечает.'
-            : 'В .env не хватает AI_ENABLED, AI_API_KEY или AI_MODEL — команда /ai не отвечает.'
+            ? 'Подключение настроено, но агент выключен — включите его во вкладке «Настройки».'
+            : 'Не задан API-ключ или модель — укажите параметры во вкладке «Настройки».'
         }}
       </AlertDescription>
     </Alert>
 
-    <div
-      class="grid grid-cols-2 divide-y rounded-lg border sm:grid-cols-4 sm:divide-y-0 sm:divide-x"
-    >
-      <StatTile
-        label="Диалогов"
-        :value="totals?.sessions"
-        :hint="`за ${DAYS} дней`"
-        :icon="MessagesSquare"
-        :loading="!usage"
-      />
-      <StatTile
-        label="Токенов"
-        :value="totals ? formatTokens(totalTokens) : null"
-        :hint="totals ? `${formatTokens(totals.tokens_in)} на вход` : null"
-        :icon="Coins"
-        :loading="!usage"
-      />
-      <StatTile
-        v-if="isAdmin"
-        label="Спрашивали"
-        :value="totals?.users"
-        :hint="totals ? plural(totals.users, 'человек', 'человека', 'человек') : null"
-        :icon="Bot"
-        :loading="!usage"
-      />
-      <StatTile
-        label="Сорвалось"
-        :value="totals?.failed"
-        hint="ошибка модели или шлюза"
-        :icon="CircleAlert"
-        :loading="!usage"
-      />
-    </div>
+    <Tabs v-model="activeTab" class="space-y-6">
+      <TabsList v-if="isAdmin">
+        <TabsTrigger value="sessions">Диалоги и расход</TabsTrigger>
+        <TabsTrigger value="memory">Память и проактивность</TabsTrigger>
+        <TabsTrigger value="tools">Инструменты</TabsTrigger>
+        <TabsTrigger value="settings">Настройки</TabsTrigger>
+      </TabsList>
 
-    <PageSection
-      title="Расход по дням"
-      :description="`Токены на вход и выход суммарно, за ${DAYS} дней`"
-    >
-      <AiUsageChart v-if="usage" :points="usage.by_day" />
-    </PageSection>
-
-    <PageSection
-      v-if="budget > 0"
-      title="Суточный лимит"
-      description="Столько токенов агент тратит на одного человека в сутки; дальше он отказывает"
-    >
-      <div class="space-y-2">
-        <Progress :model-value="budgetPercent" />
-        <p class="text-sm text-muted-foreground">
-          Сегодня израсходовано {{ formatTokens(spentToday) }} из {{ formatTokens(budget) }}
-        </p>
-      </div>
-    </PageSection>
-
-    <PageSection v-if="isAdmin && usage?.top_users.length" title="Кто спрашивает чаще">
-      <div class="divide-y rounded-lg border">
+      <TabsContent value="sessions" class="space-y-8">
         <div
-          v-for="row in usage.top_users"
-          :key="row.id"
-          class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm"
+          class="grid grid-cols-2 divide-y rounded-lg border sm:grid-cols-4 sm:divide-y-0 sm:divide-x"
         >
-          <RouterLink :to="`/chat-users/${row.id}`" class="truncate hover:underline">
-            {{ row.name }}
-          </RouterLink>
-          <div class="flex shrink-0 items-center gap-4 text-muted-foreground">
-            <span
-              >{{ row.sessions }} {{ plural(row.sessions, 'диалог', 'диалога', 'диалогов') }}</span
-            >
-            <span class="tabular-nums">{{ formatTokens(row.tokens) }}</span>
-          </div>
+          <StatTile
+            label="Диалогов"
+            :value="totals?.sessions"
+            :hint="`за ${DAYS} дней`"
+            :icon="MessagesSquare"
+            :loading="!usage"
+          />
+          <StatTile
+            label="Токенов"
+            :value="totals ? formatTokens(totalTokens) : null"
+            :hint="totals ? `${formatTokens(totals.tokens_in)} на вход` : null"
+            :icon="Coins"
+            :loading="!usage"
+          />
+          <StatTile
+            v-if="isAdmin"
+            label="Спрашивали"
+            :value="totals?.users"
+            :hint="totals ? plural(totals.users, 'человек', 'человека', 'человек') : null"
+            :icon="Bot"
+            :loading="!usage"
+          />
+          <StatTile
+            label="Сорвалось"
+            :value="totals?.failed"
+            hint="ошибка модели или шлюза"
+            :icon="CircleAlert"
+            :loading="!usage"
+          />
         </div>
-      </div>
-    </PageSection>
 
-    <PageSection
-      title="Диалоги"
-      :description="isAdmin ? 'Все обращения к агенту' : 'Ваши обращения к агенту'"
-    >
-      <DataToolbar>
-        <template #filters>
-          <Select v-model="status">
-            <SelectTrigger size="sm" class="w-52">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem :value="ALL">Любое состояние</SelectItem>
-              <SelectItem
-                v-for="(label, value) in SESSION_STATUS_LABELS"
-                :key="value"
-                :value="value"
-              >
-                {{ label }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
-        </template>
-      </DataToolbar>
+        <PageSection
+          title="Расход по дням"
+          :description="`Токены на вход и выход суммарно, за ${DAYS} дней`"
+        >
+          <AiUsageChart v-if="usage" :points="usage.by_day" />
+        </PageSection>
 
-      <DataTableShell
-        :loading="isPending"
-        :error="isError ? true : undefined"
-        :empty="!data?.items.length"
-        :columns="isAdmin ? 5 : 4"
-        :rows="6"
-        :empty-icon="Bot"
-        empty-title="Диалогов пока нет"
-        empty-description="Здесь появятся вопросы, заданные боту командой /ai."
-        @retry="refetch()"
-      >
-        <template #header>
-          <TableHeader>
-            <TableRow>
-              <TableHead class="w-32">Когда</TableHead>
-              <TableHead>Вопрос</TableHead>
-              <TableHead v-if="isAdmin" class="w-44">Кто</TableHead>
-              <TableHead class="w-40">Где</TableHead>
-              <TableHead class="w-36">Состояние</TableHead>
-            </TableRow>
-          </TableHeader>
-        </template>
-
-        <template #body>
-          <TableBody>
-            <!-- Строка открывается и с клавиатуры: карточка диалога —
-                 единственный способ увидеть ход разговора. -->
-            <TableRow
-              v-for="row in data?.items ?? []"
+        <PageSection v-if="isAdmin && usage?.top_users.length" title="Кто спрашивает чаще">
+          <div class="divide-y rounded-lg border">
+            <div
+              v-for="row in usage.top_users"
               :key="row.id"
-              class="cursor-pointer"
-              tabindex="0"
-              @click="open(row)"
-              @keydown.enter.self="open(row)"
-              @keydown.space.self.prevent="open(row)"
+              class="flex items-center justify-between gap-4 px-4 py-2.5 text-sm"
             >
-              <TableCell class="whitespace-nowrap text-muted-foreground">
-                <Tooltip :delay-duration="400">
-                  <TooltipTrigger as="span">{{ formatRelative(row.created_at) }}</TooltipTrigger>
-                  <TooltipContent>{{ formatDateTime(row.created_at) }}</TooltipContent>
-                </Tooltip>
-              </TableCell>
-              <TableCell>
-                <div class="truncate">{{ row.question ?? '—' }}</div>
-                <div class="text-xs text-muted-foreground tabular-nums">
-                  {{ formatTokens(row.tokens_in + row.tokens_out) }} токенов
-                </div>
-              </TableCell>
-              <TableCell v-if="isAdmin">
-                <RouterLink :to="`/chat-users/${row.user_id}`" class="text-sm hover:underline">
-                  {{ row.user_name }}
-                </RouterLink>
-              </TableCell>
-              <TableCell>
-                <RouterLink
-                  v-if="row.chat_title"
-                  :to="`/chats/${row.chat_id}`"
-                  class="truncate text-sm hover:underline"
+              <RouterLink :to="`/chat-users/${row.id}`" class="truncate hover:underline">
+                {{ row.name }}
+              </RouterLink>
+              <div class="flex shrink-0 items-center gap-4 text-muted-foreground">
+                <span
+                  >{{ row.sessions }}
+                  {{ plural(row.sessions, 'диалог', 'диалога', 'диалогов') }}</span
                 >
-                  {{ row.chat_title }}
-                </RouterLink>
-                <!-- У обсуждения свой chatId, которого в чатах нет: ссылке
-                     вести некуда, показываем идентификатор. -->
-                <CopyableId v-else :value="row.chat_id" :max="20" />
-              </TableCell>
-              <TableCell>
-                <Badge :variant="SESSION_STATUS_VARIANTS[row.status]">
-                  {{ SESSION_STATUS_LABELS[row.status] }}
-                </Badge>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </template>
-      </DataTableShell>
+                <span class="tabular-nums">{{ formatTokens(row.tokens) }}</span>
+              </div>
+            </div>
+          </div>
+        </PageSection>
 
-      <TablePagination
-        v-if="data"
-        :page="page"
-        :size="pageSize"
-        :total="data.total"
-        :pages="data.pages"
-        items-label="диалогов"
-        @update:page="page = $event"
-      />
-    </PageSection>
+        <PageSection
+          title="Диалоги"
+          :description="
+            isAdmin ? 'Все обращения и проактивные ответы агента' : 'Ваши обращения к агенту'
+          "
+        >
+          <DataToolbar>
+            <template #filters>
+              <Select v-model="status">
+                <SelectTrigger size="sm" class="w-52">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem :value="ALL">Любое состояние</SelectItem>
+                  <SelectItem
+                    v-for="(label, value) in SESSION_STATUS_LABELS"
+                    :key="value"
+                    :value="value"
+                  >
+                    {{ label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </template>
+          </DataToolbar>
+
+          <DataTableShell
+            :loading="isPending"
+            :error="isError ? true : undefined"
+            :empty="!data?.items.length"
+            :columns="isAdmin ? 5 : 4"
+            :rows="6"
+            :empty-icon="Bot"
+            empty-title="Диалогов пока нет"
+            empty-description="Здесь появятся диалоги по упоминанию @бот, ответам на сообщения и проактивным подсказкам."
+            @retry="refetch()"
+          >
+            <template #header>
+              <TableHeader>
+                <TableRow>
+                  <TableHead class="w-32">Когда</TableHead>
+                  <TableHead>Вопрос</TableHead>
+                  <TableHead v-if="isAdmin" class="w-44">Кто</TableHead>
+                  <TableHead class="w-40">Где</TableHead>
+                  <TableHead class="w-36">Состояние</TableHead>
+                </TableRow>
+              </TableHeader>
+            </template>
+
+            <template #body>
+              <TableBody>
+                <TableRow
+                  v-for="row in data?.items ?? []"
+                  :key="row.id"
+                  class="cursor-pointer"
+                  tabindex="0"
+                  @click="open(row)"
+                  @keydown.enter.self="open(row)"
+                  @keydown.space.self.prevent="open(row)"
+                >
+                  <TableCell class="whitespace-nowrap text-muted-foreground">
+                    <Tooltip :delay-duration="400">
+                      <TooltipTrigger as="span">{{
+                        formatRelative(row.created_at)
+                      }}</TooltipTrigger>
+                      <TooltipContent>{{ formatDateTime(row.created_at) }}</TooltipContent>
+                    </Tooltip>
+                  </TableCell>
+                  <TableCell>
+                    <div class="truncate">{{ row.question ?? '—' }}</div>
+                    <div class="text-xs text-muted-foreground tabular-nums">
+                      {{ formatTokens(row.tokens_in + row.tokens_out) }} токенов
+                    </div>
+                  </TableCell>
+                  <TableCell v-if="isAdmin">
+                    <RouterLink :to="`/chat-users/${row.user_id}`" class="text-sm hover:underline">
+                      {{ row.user_name }}
+                    </RouterLink>
+                  </TableCell>
+                  <TableCell>
+                    <RouterLink
+                      v-if="row.chat_title"
+                      :to="`/chats/${row.chat_id}`"
+                      class="truncate text-sm hover:underline"
+                    >
+                      {{ row.chat_title }}
+                    </RouterLink>
+                    <CopyableId v-else :value="row.chat_id" :max="20" />
+                  </TableCell>
+                  <TableCell>
+                    <Badge :variant="SESSION_STATUS_VARIANTS[row.status]">
+                      {{ SESSION_STATUS_LABELS[row.status] }}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
+              </TableBody>
+            </template>
+          </DataTableShell>
+
+          <TablePagination
+            v-if="data"
+            :page="page"
+            :size="pageSize"
+            :total="data.total"
+            :pages="data.pages"
+            items-label="диалогов"
+            @update:page="page = $event"
+          />
+        </PageSection>
+      </TabsContent>
+
+      <TabsContent v-if="isAdmin" value="memory">
+        <AiMemoryProactivePanel />
+      </TabsContent>
+
+      <TabsContent v-if="isAdmin" value="tools">
+        <AiToolsPanel />
+      </TabsContent>
+
+      <TabsContent v-if="isAdmin" value="settings">
+        <AiSettingsPanel />
+      </TabsContent>
+    </Tabs>
 
     <Sheet :open="selectedId !== null" @update:open="selectedId = null">
       <SheetContent class="w-full gap-0 sm:max-w-xl">
@@ -350,8 +351,8 @@ function open(session: AgentSessionResponse) {
 
             <div class="space-y-3">
               <p class="text-xs text-muted-foreground">
-                Ход диалога. Подложенная в запрос переписка чата здесь не показывается — читать чаты
-                через панель нельзя.
+                Ход диалога. Подложенная в запрос переписка чата и память здесь не показываются —
+                читать чаты через панель нельзя.
               </p>
               <div
                 v-for="message in detail.messages"

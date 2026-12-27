@@ -36,11 +36,14 @@ class Policy:
     всё равно не положено.
     """
 
+    def __init__(self, *, auto_approve_mutations: bool = False) -> None:
+        self.auto_approve_mutations = auto_approve_mutations
+
     def decide(self, spec: ToolSpec, deps: AgentDeps) -> Decision:
         """Что делать с вызовом инструмента."""
         if spec.admin_only and not deps.actor.is_admin:
             return Decision.DENY
-        if spec.mutates:
+        if spec.mutates and not self.auto_approve_mutations:
             return Decision.ASK
         return Decision.ALLOW
 

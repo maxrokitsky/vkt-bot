@@ -17,6 +17,7 @@ import {
   createWebhookApiWebhooksPost,
   createWebhookGlWebhooksPost,
   deleteApiLogsApiApiLogsDelete,
+  deleteChatMemoryApiAiMemoriesChatsChatIdDelete,
   deleteRoleApiRolesRoleIdDelete,
   deleteWebhookApiWebhooksWebhookIdDelete,
   deleteWebhookGlWebhooksWebhookIdDelete,
@@ -29,6 +30,7 @@ import {
   getOverviewApiOverviewGet,
   getRoleApiRolesRoleIdGet,
   getSessionApiAiSessionsSessionIdGet,
+  getSettingsEndpointApiAiSettingsGet,
   getStatusApiAiStatusGet,
   getUsageApiAiUsageGet,
   getWebhookApiWebhooksWebhookIdGet,
@@ -44,8 +46,12 @@ import {
   listChatWebhooksApiChatsChatIdWebhooksGet,
   listEventsApiEventsGet,
   listEventTypesApiEventsTypesGet,
+  listMemoriesApiAiMemoriesGet,
+  listModelsEndpointApiAiModelsGet,
+  listProactiveChatsApiAiProactiveGet,
   listRolesApiRolesGet,
   listSessionsApiAiSessionsGet,
+  listToolsEndpointApiAiToolsGet,
   listWebhooksApiWebhooksGet,
   listWebhooksGlWebhooksGet,
   loginApiAuthLoginPost,
@@ -56,10 +62,16 @@ import {
   removeRoleMemberApiRolesRoleIdMembersUserIdDelete,
   rootGet,
   sendMessageApiChatsChatIdSendMessagePost,
+  testConnectionEndpointApiAiSettingsTestPost,
   triggerWebhookGlWebhooksWebhookIdTriggerPost,
   updateBotSettingApiBotSettingsKeyPut,
+  updateChatMemoryApiAiMemoriesChatsChatIdPut,
   updateChatUserApiChatUsersUserIdPatch,
+  updateGlobalMemoryApiAiMemoriesGlobalPut,
+  updateProactiveChatApiAiProactiveChatsChatIdPut,
   updateRoleApiRolesRoleIdPatch,
+  updateSettingsEndpointApiAiSettingsPut,
+  updateToolEndpointApiAiToolsToolNamePut,
   updateWebhookApiWebhooksWebhookIdPut,
   updateWebhookGlWebhooksWebhookIdPatch,
 } from '../sdk.gen'
@@ -84,6 +96,9 @@ import type {
   CreateWebhookGlWebhooksPostResponse,
   DeleteApiLogsApiApiLogsDeleteData,
   DeleteApiLogsApiApiLogsDeleteResponse,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteError,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponse,
   DeleteRoleApiRolesRoleIdDeleteData,
   DeleteRoleApiRolesRoleIdDeleteError,
   DeleteRoleApiRolesRoleIdDeleteResponse,
@@ -119,6 +134,8 @@ import type {
   GetSessionApiAiSessionsSessionIdGetData,
   GetSessionApiAiSessionsSessionIdGetError,
   GetSessionApiAiSessionsSessionIdGetResponse,
+  GetSettingsEndpointApiAiSettingsGetData,
+  GetSettingsEndpointApiAiSettingsGetResponse,
   GetStatusApiAiStatusGetData,
   GetStatusApiAiStatusGetResponse,
   GetUsageApiAiUsageGetData,
@@ -158,12 +175,21 @@ import type {
   ListEventsApiEventsGetResponse,
   ListEventTypesApiEventsTypesGetData,
   ListEventTypesApiEventsTypesGetResponse,
+  ListMemoriesApiAiMemoriesGetData,
+  ListMemoriesApiAiMemoriesGetResponse,
+  ListModelsEndpointApiAiModelsGetData,
+  ListModelsEndpointApiAiModelsGetError,
+  ListModelsEndpointApiAiModelsGetResponse,
+  ListProactiveChatsApiAiProactiveGetData,
+  ListProactiveChatsApiAiProactiveGetResponse,
   ListRolesApiRolesGetData,
   ListRolesApiRolesGetError,
   ListRolesApiRolesGetResponse,
   ListSessionsApiAiSessionsGetData,
   ListSessionsApiAiSessionsGetError,
   ListSessionsApiAiSessionsGetResponse,
+  ListToolsEndpointApiAiToolsGetData,
+  ListToolsEndpointApiAiToolsGetResponse,
   ListWebhooksApiWebhooksGetData,
   ListWebhooksApiWebhooksGetResponse,
   ListWebhooksGlWebhooksGetData,
@@ -188,17 +214,35 @@ import type {
   SendMessageApiChatsChatIdSendMessagePostData,
   SendMessageApiChatsChatIdSendMessagePostError,
   SendMessageApiChatsChatIdSendMessagePostResponse,
+  TestConnectionEndpointApiAiSettingsTestPostData,
+  TestConnectionEndpointApiAiSettingsTestPostError,
+  TestConnectionEndpointApiAiSettingsTestPostResponse,
   TriggerWebhookGlWebhooksWebhookIdTriggerPostData,
   TriggerWebhookGlWebhooksWebhookIdTriggerPostError,
   UpdateBotSettingApiBotSettingsKeyPutData,
   UpdateBotSettingApiBotSettingsKeyPutError,
   UpdateBotSettingApiBotSettingsKeyPutResponse,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutData,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutError,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponse,
   UpdateChatUserApiChatUsersUserIdPatchData,
   UpdateChatUserApiChatUsersUserIdPatchError,
   UpdateChatUserApiChatUsersUserIdPatchResponse,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutData,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutError,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutResponse,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutData,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutError,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutResponse,
   UpdateRoleApiRolesRoleIdPatchData,
   UpdateRoleApiRolesRoleIdPatchError,
   UpdateRoleApiRolesRoleIdPatchResponse,
+  UpdateSettingsEndpointApiAiSettingsPutData,
+  UpdateSettingsEndpointApiAiSettingsPutError,
+  UpdateSettingsEndpointApiAiSettingsPutResponse,
+  UpdateToolEndpointApiAiToolsToolNamePutData,
+  UpdateToolEndpointApiAiToolsToolNamePutError,
+  UpdateToolEndpointApiAiToolsToolNamePutResponse,
   UpdateWebhookApiWebhooksWebhookIdPutData,
   UpdateWebhookApiWebhooksWebhookIdPutError,
   UpdateWebhookApiWebhooksWebhookIdPutResponse,
@@ -1760,10 +1804,7 @@ export const getStatusApiAiStatusGetQueryKey = (options?: Options<GetStatusApiAi
 /**
  * Get Status
  *
- * Включён ли агент и с какими лимитами.
- *
- * Панель без этого не отличила бы «агента выключили» от «никто ещё не
- * спрашивал»: и там, и там пустой список.
+ * Включён ли агент и с какими основными параметрами.
  */
 export const getStatusApiAiStatusGetOptions = (options?: Options<GetStatusApiAiStatusGetData>) =>
   queryOptions<
@@ -1784,6 +1825,359 @@ export const getStatusApiAiStatusGetOptions = (options?: Options<GetStatusApiAiS
     queryKey: getStatusApiAiStatusGetQueryKey(options),
   })
 
+export const getSettingsEndpointApiAiSettingsGetQueryKey = (
+  options?: Options<GetSettingsEndpointApiAiSettingsGetData>,
+) => createQueryKey('getSettingsEndpointApiAiSettingsGet', options)
+
+/**
+ * Get Settings Endpoint
+ *
+ * Полные настройки ИИ-агента (только админ).
+ */
+export const getSettingsEndpointApiAiSettingsGetOptions = (
+  options?: Options<GetSettingsEndpointApiAiSettingsGetData>,
+) =>
+  queryOptions<
+    GetSettingsEndpointApiAiSettingsGetResponse,
+    DefaultError,
+    GetSettingsEndpointApiAiSettingsGetResponse,
+    ReturnType<typeof getSettingsEndpointApiAiSettingsGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getSettingsEndpointApiAiSettingsGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: getSettingsEndpointApiAiSettingsGetQueryKey(options),
+  })
+
+/**
+ * Update Settings Endpoint
+ *
+ * Обновить настройки ИИ-агента без перезапуска бота (только админ).
+ */
+export const updateSettingsEndpointApiAiSettingsPutMutation = (
+  options?: Partial<Options<UpdateSettingsEndpointApiAiSettingsPutData>>,
+): UseMutationOptions<
+  UpdateSettingsEndpointApiAiSettingsPutResponse,
+  UpdateSettingsEndpointApiAiSettingsPutError,
+  Options<UpdateSettingsEndpointApiAiSettingsPutData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    UpdateSettingsEndpointApiAiSettingsPutResponse,
+    UpdateSettingsEndpointApiAiSettingsPutError,
+    Options<UpdateSettingsEndpointApiAiSettingsPutData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await updateSettingsEndpointApiAiSettingsPut({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Test Connection Endpoint
+ *
+ * Проверить подключение к LLM-шлюзу и модели (только админ).
+ */
+export const testConnectionEndpointApiAiSettingsTestPostMutation = (
+  options?: Partial<Options<TestConnectionEndpointApiAiSettingsTestPostData>>,
+): UseMutationOptions<
+  TestConnectionEndpointApiAiSettingsTestPostResponse,
+  TestConnectionEndpointApiAiSettingsTestPostError,
+  Options<TestConnectionEndpointApiAiSettingsTestPostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    TestConnectionEndpointApiAiSettingsTestPostResponse,
+    TestConnectionEndpointApiAiSettingsTestPostError,
+    Options<TestConnectionEndpointApiAiSettingsTestPostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await testConnectionEndpointApiAiSettingsTestPost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+export const listModelsEndpointApiAiModelsGetQueryKey = (
+  options?: Options<ListModelsEndpointApiAiModelsGetData>,
+) => createQueryKey('listModelsEndpointApiAiModelsGet', options)
+
+/**
+ * List Models Endpoint
+ *
+ * Список доступных моделей с настроенного шлюза (только админ).
+ */
+export const listModelsEndpointApiAiModelsGetOptions = (
+  options?: Options<ListModelsEndpointApiAiModelsGetData>,
+) =>
+  queryOptions<
+    ListModelsEndpointApiAiModelsGetResponse,
+    ListModelsEndpointApiAiModelsGetError,
+    ListModelsEndpointApiAiModelsGetResponse,
+    ReturnType<typeof listModelsEndpointApiAiModelsGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listModelsEndpointApiAiModelsGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listModelsEndpointApiAiModelsGetQueryKey(options),
+  })
+
+export const listToolsEndpointApiAiToolsGetQueryKey = (
+  options?: Options<ListToolsEndpointApiAiToolsGetData>,
+) => createQueryKey('listToolsEndpointApiAiToolsGet', options)
+
+/**
+ * List Tools Endpoint
+ *
+ * Список всех зарегистрированных инструментов агента (только админ).
+ */
+export const listToolsEndpointApiAiToolsGetOptions = (
+  options?: Options<ListToolsEndpointApiAiToolsGetData>,
+) =>
+  queryOptions<
+    ListToolsEndpointApiAiToolsGetResponse,
+    DefaultError,
+    ListToolsEndpointApiAiToolsGetResponse,
+    ReturnType<typeof listToolsEndpointApiAiToolsGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listToolsEndpointApiAiToolsGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listToolsEndpointApiAiToolsGetQueryKey(options),
+  })
+
+/**
+ * Update Tool Endpoint
+ *
+ * Включить или выключить конкретный инструмент агента (только админ).
+ */
+export const updateToolEndpointApiAiToolsToolNamePutMutation = (
+  options?: Partial<Options<UpdateToolEndpointApiAiToolsToolNamePutData>>,
+): UseMutationOptions<
+  UpdateToolEndpointApiAiToolsToolNamePutResponse,
+  UpdateToolEndpointApiAiToolsToolNamePutError,
+  Options<UpdateToolEndpointApiAiToolsToolNamePutData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    UpdateToolEndpointApiAiToolsToolNamePutResponse,
+    UpdateToolEndpointApiAiToolsToolNamePutError,
+    Options<UpdateToolEndpointApiAiToolsToolNamePutData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await updateToolEndpointApiAiToolsToolNamePut({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+export const listMemoriesApiAiMemoriesGetQueryKey = (
+  options?: Options<ListMemoriesApiAiMemoriesGetData>,
+) => createQueryKey('listMemoriesApiAiMemoriesGet', options)
+
+/**
+ * List Memories
+ *
+ * Глобальная память и список памяти по чатам (только админ).
+ */
+export const listMemoriesApiAiMemoriesGetOptions = (
+  options?: Options<ListMemoriesApiAiMemoriesGetData>,
+) =>
+  queryOptions<
+    ListMemoriesApiAiMemoriesGetResponse,
+    DefaultError,
+    ListMemoriesApiAiMemoriesGetResponse,
+    ReturnType<typeof listMemoriesApiAiMemoriesGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listMemoriesApiAiMemoriesGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listMemoriesApiAiMemoriesGetQueryKey(options),
+  })
+
+/**
+ * Update Global Memory
+ *
+ * Обновить глобальную память агента (только админ).
+ */
+export const updateGlobalMemoryApiAiMemoriesGlobalPutMutation = (
+  options?: Partial<Options<UpdateGlobalMemoryApiAiMemoriesGlobalPutData>>,
+): UseMutationOptions<
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutResponse,
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutError,
+  Options<UpdateGlobalMemoryApiAiMemoriesGlobalPutData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    UpdateGlobalMemoryApiAiMemoriesGlobalPutResponse,
+    UpdateGlobalMemoryApiAiMemoriesGlobalPutError,
+    Options<UpdateGlobalMemoryApiAiMemoriesGlobalPutData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await updateGlobalMemoryApiAiMemoriesGlobalPut({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Delete Chat Memory
+ *
+ * Очистить память конкретного чата (только админ).
+ */
+export const deleteChatMemoryApiAiMemoriesChatsChatIdDeleteMutation = (
+  options?: Partial<Options<DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData>>,
+): UseMutationOptions<
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponse,
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteError,
+  Options<DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponse,
+    DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteError,
+    Options<DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await deleteChatMemoryApiAiMemoriesChatsChatIdDelete({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Update Chat Memory
+ *
+ * Обновить динамическую память и/или статический контекст чата (только админ).
+ */
+export const updateChatMemoryApiAiMemoriesChatsChatIdPutMutation = (
+  options?: Partial<Options<UpdateChatMemoryApiAiMemoriesChatsChatIdPutData>>,
+): UseMutationOptions<
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponse,
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutError,
+  Options<UpdateChatMemoryApiAiMemoriesChatsChatIdPutData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponse,
+    UpdateChatMemoryApiAiMemoriesChatsChatIdPutError,
+    Options<UpdateChatMemoryApiAiMemoriesChatsChatIdPutData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await updateChatMemoryApiAiMemoriesChatsChatIdPut({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+export const listProactiveChatsApiAiProactiveGetQueryKey = (
+  options?: Options<ListProactiveChatsApiAiProactiveGetData>,
+) => createQueryKey('listProactiveChatsApiAiProactiveGet', options)
+
+/**
+ * List Proactive Chats
+ *
+ * Список чатов (личные и группы, без обсуждений) с флагом проактивности и памятью.
+ */
+export const listProactiveChatsApiAiProactiveGetOptions = (
+  options?: Options<ListProactiveChatsApiAiProactiveGetData>,
+) =>
+  queryOptions<
+    ListProactiveChatsApiAiProactiveGetResponse,
+    DefaultError,
+    ListProactiveChatsApiAiProactiveGetResponse,
+    ReturnType<typeof listProactiveChatsApiAiProactiveGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listProactiveChatsApiAiProactiveGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listProactiveChatsApiAiProactiveGetQueryKey(options),
+  })
+
+/**
+ * Update Proactive Chat
+ *
+ * Включить или выключить проактивный режим для чата (только админ).
+ */
+export const updateProactiveChatApiAiProactiveChatsChatIdPutMutation = (
+  options?: Partial<Options<UpdateProactiveChatApiAiProactiveChatsChatIdPutData>>,
+): UseMutationOptions<
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutResponse,
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutError,
+  Options<UpdateProactiveChatApiAiProactiveChatsChatIdPutData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    UpdateProactiveChatApiAiProactiveChatsChatIdPutResponse,
+    UpdateProactiveChatApiAiProactiveChatsChatIdPutError,
+    Options<UpdateProactiveChatApiAiProactiveChatsChatIdPutData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await updateProactiveChatApiAiProactiveChatsChatIdPut({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
 export const listSessionsApiAiSessionsGetQueryKey = (
   options?: Options<ListSessionsApiAiSessionsGetData>,
 ) => createQueryKey('listSessionsApiAiSessionsGet', options)
@@ -1792,9 +2186,6 @@ export const listSessionsApiAiSessionsGetQueryKey = (
  * List Sessions
  *
  * Диалоги с агентом.
- *
- * Админ видит все, остальные — только свои: фильтр по участнику для них
- * не расширяет выдачу, а сужает её внутри собственных сессий.
  */
 export const listSessionsApiAiSessionsGetOptions = (
   options?: Options<ListSessionsApiAiSessionsGetData>,
@@ -1826,9 +2217,6 @@ export const listSessionsApiAiSessionsGetInfiniteQueryKey = (
  * List Sessions
  *
  * Диалоги с агентом.
- *
- * Админ видит все, остальные — только свои: фильтр по участнику для них
- * не расширяет выдачу, а сужает её внутри собственных сессий.
  */
 export const listSessionsApiAiSessionsGetInfiniteOptions = (
   options?: Options<ListSessionsApiAiSessionsGetData>,
@@ -1909,10 +2297,6 @@ export const getUsageApiAiUsageGetQueryKey = (options?: Options<GetUsageApiAiUsa
  * Get Usage
  *
  * Расход токенов за период.
- *
- * Админ видит всех, обычный участник — только себя. Топы у него пустые
- * не потому, что данных нет, а потому что чужой расход — это чужая
- * активность.
  */
 export const getUsageApiAiUsageGetOptions = (options?: Options<GetUsageApiAiUsageGetData>) =>
   queryOptions<

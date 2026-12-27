@@ -23,22 +23,20 @@ from vkt_bot.core.repositories.user import ChatUserRepository
 from vkt_bot.core.security import is_owner
 
 
-async def _user_ai_usage(ctx: MenuContext) -> tuple[bool, int, int] | None:
-    """Вернуть ``(enabled, used_tokens_today, daily_limit)`` или ``None``, если плагин недоступен."""
+async def _user_ai_usage(ctx: MenuContext) -> tuple[bool, int] | None:
+    """Вернуть ``(enabled, used_tokens_today)`` или ``None``, если плагин недоступен."""
     try:
         from vkt_ai.agent import agent_enabled
-        from vkt_ai.config import get_ai_settings
         from vkt_ai.repositories import AgentSessionRepository
     except ImportError:
         return None
 
-    ai_cfg = get_ai_settings()
     enabled = await agent_enabled(ctx.db)
     day_start = datetime.datetime.now(datetime.UTC).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
     used = await AgentSessionRepository(ctx.db).tokens_since(ctx.user_id, day_start)
-    return enabled, int(used), int(ai_cfg.daily_token_budget)
+    return enabled, int(used)
 
 
 @menu_router.action("me")
@@ -91,10 +89,9 @@ async def render_profile(ctx: MenuContext) -> Screen:
 
     ai_info = await _user_ai_usage(ctx)
     if ai_info is not None:
-        enabled, used, limit = ai_info
+        enabled, used = ai_info
         ai_state = "включён" if enabled else "выключен"
-        limit_str = f"{used:,} / {limit:,}" if limit > 0 else f"{used:,} (без лимита)"
-        lines.append(f"• <b>ИИ-агент:</b> {ai_state}, токенов за 24ч: {limit_str}")
+        lines.append(f"• <b>ИИ-агент:</b> {ai_state}, токенов за 24ч: {used:,}")
 
     rows = [
         [
@@ -173,23 +170,14 @@ async def render_my_ai(ctx: MenuContext) -> Screen:
     if ai_info is None:
         text = "<b>🤖 ИИ-агент</b>\n\nПлагин ИИ-агента не установлен."
     else:
-        enabled, used, limit = ai_info
+        enabled, used = ai_info
         status = "✅ Включён" if enabled else "❌ Выключен"
-        if limit > 0:
-            left = max(0, limit - used)
-            budget_line = (
-                f"Использовано за 24ч: <b>{used:,}</b> / {limit:,} (осталось {left:,})"
-            )
-        else:
-            budget_line = (
-                f"Использовано за 24ч: <b>{used:,}</b> (суточный лимит не ограничен)"
-            )
         text = (
             "<b>🤖 Статус ИИ-агента</b>\n\n"
             f"• Состояние: {status}\n"
-            f"• {budget_line}\n\n"
-            "Спросить агента можно командой <code>/ai вопрос</code> или просто "
-            "написав сообщение в этот личный чат (когда меню не ждёт ввода)."
+            f"• Токенов за 24ч: <b>{used:,}</b>\n\n"
+            "Чтобы обратиться к агенту, упомяни бота в чате или ответь на его "
+            "сообщение."
         )
 
     return Screen(

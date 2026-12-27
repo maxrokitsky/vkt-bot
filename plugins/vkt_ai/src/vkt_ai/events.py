@@ -18,10 +18,12 @@ from vkt_bot.core.models.event import EventSeverity, EventSource
 ENTITY_AGENT_SESSION = "agent_session"
 
 SESSION_STARTED = "agent.session_started"
+PROACTIVE_REPLIED = "agent.proactive_replied"
+MEMORY_UPDATED = "agent.memory_updated"
+SETTINGS_UPDATED = "agent.settings_updated"
 TOOL_CALLED = "agent.tool_called"
 TOOL_DENIED = "agent.tool_denied"
 ANSWERED = "agent.answered"
-LIMIT_EXCEEDED = "agent.limit_exceeded"
 FAILED = "agent.failed"
 
 SPECS = (
@@ -31,6 +33,27 @@ SPECS = (
         template="{actor} спросил агента: {question}",
         source=EventSource.COMMAND,
         chat_scoped=True,
+    ),
+    EventSpec(
+        type=PROACTIVE_REPLIED,
+        title="Проактивный ответ агента",
+        template="Агент сам включился в обсуждение в чате {chat_id}",
+        source=EventSource.SYSTEM,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=MEMORY_UPDATED,
+        title="Обновлена память агента",
+        template="Обновлена память агента ({scope})",
+        source=EventSource.SYSTEM,
+        persist=False,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=SETTINGS_UPDATED,
+        title="Изменены настройки агента",
+        template="{actor} обновил настройки ИИ-агента",
+        source=EventSource.PANEL,
     ),
     EventSpec(
         type=TOOL_CALLED,
@@ -53,14 +76,6 @@ SPECS = (
         source=EventSource.SYSTEM,
         # Поток ответов раздул бы таблицу так же, как поток сообщений.
         persist=False,
-        chat_scoped=True,
-    ),
-    EventSpec(
-        type=LIMIT_EXCEEDED,
-        title="Лимит агента исчерпан",
-        template="{actor}: лимит агента исчерпан ({reason})",
-        source=EventSource.SYSTEM,
-        severity=EventSeverity.WARNING,
         chat_scoped=True,
     ),
     EventSpec(

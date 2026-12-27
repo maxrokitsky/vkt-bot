@@ -14,6 +14,7 @@ from vkt_agent import ToolRegistry
 registry = ToolRegistry()
 
 from . import (  # noqa: E402, F401  (регистрация)
+    actions,
     chats,
     events,
     messages,

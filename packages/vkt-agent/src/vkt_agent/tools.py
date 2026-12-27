@@ -93,11 +93,19 @@ class ToolRegistry:
         found = self._tools.get(name)
         return found[0] if found else None
 
-    def toolset(self, policy: Policy | None = None) -> FunctionToolset[AgentDeps]:
+    def toolset(
+        self,
+        policy: Policy | None = None,
+        *,
+        enabled_tools: Iterable[str] | None = None,
+    ) -> FunctionToolset[AgentDeps]:
         """Собрать toolset с проверкой политики перед каждым вызовом."""
         policy = policy or Policy()
+        allowed = set(enabled_tools) if enabled_tools is not None else None
         toolset: FunctionToolset[AgentDeps] = FunctionToolset()
         for spec, func in sorted(self._tools.values(), key=lambda item: item[0].name):
+            if allowed is not None and spec.name not in allowed:
+                continue
             toolset.add_function(
                 _guard(spec, func, policy),
                 name=spec.name,

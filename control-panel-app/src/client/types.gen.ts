@@ -38,12 +38,22 @@ export type AddRoleMemberRequest = {
 }
 
 /**
+ * AgentMemoriesResponse
+ *
+ * Глобальная память и список памяти по чатам.
+ */
+export type AgentMemoriesResponse = {
+  global_memory: GlobalMemoryResponse
+  /**
+   * Chats
+   */
+  chats: Array<ChatMemoryResponse>
+}
+
+/**
  * AgentMessageResponse
  *
  * Сообщение диалога.
- *
- * ``raw`` наружу не отдаётся никогда: там лежит полный запрос к модели
- * вместе с автоконтекстом.
  */
 export type AgentMessageResponse = {
   /**
@@ -135,9 +145,129 @@ export type AgentSessionResponse = {
 }
 
 /**
+ * AgentSettingsResponse
+ *
+ * Полные настройки ИИ-агента для веб-панели (без сырого API-ключа).
+ */
+export type AgentSettingsResponse = {
+  /**
+   * Enabled
+   */
+  enabled: boolean
+  /**
+   * Base Url
+   */
+  base_url: string
+  /**
+   * Api Key Set
+   */
+  api_key_set: boolean
+  /**
+   * Model
+   */
+  model: string
+  /**
+   * Triage Model
+   */
+  triage_model: string
+  /**
+   * Memory Model
+   */
+  memory_model: string
+  /**
+   * Custom System Prompt
+   */
+  custom_system_prompt: string
+  /**
+   * Proactive Instructions
+   */
+  proactive_instructions: string
+  /**
+   * Max Output Tokens
+   */
+  max_output_tokens: number
+  /**
+   * Temperature
+   */
+  temperature: number | null
+  /**
+   * Max Steps
+   */
+  max_steps: number
+  /**
+   * Timeout Seconds
+   */
+  timeout_seconds: number
+  /**
+   * Max Concurrent
+   */
+  max_concurrent: number
+  /**
+   * Reply On Mention
+   */
+  reply_on_mention: boolean
+  /**
+   * Reply On Reply
+   */
+  reply_on_reply: boolean
+  /**
+   * Reply In Private
+   */
+  reply_in_private: boolean
+  /**
+   * Context Messages
+   */
+  context_messages: number
+  /**
+   * Context Chars
+   */
+  context_chars: number
+  /**
+   * Thread Context Messages
+   */
+  thread_context_messages: number
+  /**
+   * Thread Context Chars
+   */
+  thread_context_chars: number
+  /**
+   * Proactive Debounce Seconds
+   */
+  proactive_debounce_seconds: number
+  /**
+   * Proactive Cooldown Seconds
+   */
+  proactive_cooldown_seconds: number
+  /**
+   * Proactive Confidence Threshold
+   */
+  proactive_confidence_threshold: number
+  /**
+   * Memory Enabled
+   */
+  memory_enabled: boolean
+  /**
+   * Global Memory Auto Update
+   */
+  global_memory_auto_update: boolean
+  /**
+   * Memory Update Interval
+   */
+  memory_update_interval: number
+  /**
+   * Memory Max Chars
+   */
+  memory_max_chars: number
+  /**
+   * Retention Days
+   */
+  retention_days: number
+}
+
+/**
  * AgentStatusResponse
  *
- * Состояние агента: включён ли и с какими лимитами.
+ * Состояние агента: включён ли и с какими параметрами.
  */
 export type AgentStatusResponse = {
   /**
@@ -153,6 +283,10 @@ export type AgentStatusResponse = {
    */
   model: string
   /**
+   * Triage Model
+   */
+  triage_model: string
+  /**
    * Max Steps
    */
   max_steps: number
@@ -160,10 +294,6 @@ export type AgentStatusResponse = {
    * Context Messages
    */
   context_messages: number
-  /**
-   * Daily Token Budget
-   */
-  daily_token_budget: number
   /**
    * Retention Days
    */
@@ -218,9 +348,6 @@ export type AgentUsagePoint = {
  * AgentUsageResponse
  *
  * Расход токенов.
- *
- * Админ видит всех, обычный участник — только себя: вопрос к агенту
- * говорит о человеке не меньше, чем сам ответ.
  */
 export type AgentUsageResponse = {
   /**
@@ -240,10 +367,6 @@ export type AgentUsageResponse = {
    * Top Chats
    */
   top_chats: Array<AgentUsageActor>
-  /**
-   * Daily Token Budget
-   */
-  daily_token_budget: number
   /**
    * Spent Today
    */
@@ -276,6 +399,82 @@ export type AgentUsageTotals = {
    * Failed
    */
   failed: number
+}
+
+/**
+ * AiModelOption
+ *
+ * Модель, доступная на настроенном шлюзе.
+ */
+export type AiModelOption = {
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Name
+   */
+  name: string
+  /**
+   * Context Length
+   */
+  context_length: number | null
+  /**
+   * Prompt Price Per M
+   */
+  prompt_price_per_m: number | null
+  /**
+   * Completion Price Per M
+   */
+  completion_price_per_m: number | null
+}
+
+/**
+ * AiModelsResponse
+ *
+ * Список моделей шлюза для диалога выбора в панели.
+ */
+export type AiModelsResponse = {
+  /**
+   * Items
+   */
+  items: Array<AiModelOption>
+  /**
+   * Error
+   */
+  error: string | null
+}
+
+/**
+ * AiToolResponse
+ *
+ * Один инструмент агента и его состояние.
+ */
+export type AiToolResponse = {
+  /**
+   * Name
+   */
+  name: string
+  /**
+   * Title
+   */
+  title: string
+  /**
+   * Description
+   */
+  description: string
+  /**
+   * Enabled
+   */
+  enabled: boolean
+  /**
+   * Admin Only
+   */
+  admin_only: boolean
+  /**
+   * Mutates
+   */
+  mutates: boolean
 }
 
 /**
@@ -405,6 +604,42 @@ export type ChatDetailResponse = {
    * Invite Link
    */
   invite_link: string | null
+}
+
+/**
+ * ChatMemoryResponse
+ *
+ * Память и статический контекст конкретного чата.
+ */
+export type ChatMemoryResponse = {
+  /**
+   * Chat Id
+   */
+  chat_id: string
+  /**
+   * Chat Title
+   */
+  chat_title: string | null
+  /**
+   * Content
+   */
+  content: string
+  /**
+   * Static Context
+   */
+  static_context: string
+  /**
+   * Pending Messages
+   */
+  pending_messages: number
+  /**
+   * Updated At
+   */
+  updated_at: string | null
+  /**
+   * Updated By
+   */
+  updated_by: string | null
 }
 
 /**
@@ -801,6 +1036,26 @@ export type GlWebhookUpdate = {
 }
 
 /**
+ * GlobalMemoryResponse
+ *
+ * Глобальная память агента.
+ */
+export type GlobalMemoryResponse = {
+  /**
+   * Content
+   */
+  content: string
+  /**
+   * Updated At
+   */
+  updated_at: string | null
+  /**
+   * Updated By
+   */
+  updated_by: string | null
+}
+
+/**
  * HTTPValidationError
  */
 export type HttpValidationError = {
@@ -1016,6 +1271,43 @@ export type PaginatedRolesResponse = {
 }
 
 /**
+ * ProactiveChatResponse
+ *
+ * Состояние проактивного режима, памяти и статического контекста чата.
+ */
+export type ProactiveChatResponse = {
+  /**
+   * Chat Id
+   */
+  chat_id: string
+  /**
+   * Chat Title
+   */
+  chat_title: string | null
+  chat_type: ChatType
+  /**
+   * Proactive Enabled
+   */
+  proactive_enabled: boolean
+  /**
+   * Memory Content
+   */
+  memory_content: string
+  /**
+   * Static Context
+   */
+  static_context: string
+  /**
+   * Memory Updated At
+   */
+  memory_updated_at: string | null
+  /**
+   * Pending Messages
+   */
+  pending_messages: number
+}
+
+/**
  * RoleCreate
  */
 export type RoleCreate = {
@@ -1169,6 +1461,54 @@ export type SendMessageResponse = {
 export type SessionStatus = 'active' | 'waiting_approval' | 'done' | 'failed' | 'canceled'
 
 /**
+ * TestAiConnectionRequest
+ *
+ * Опциональные переопределения для проверки подключения (если не заданы — берутся сохранённые).
+ */
+export type TestAiConnectionRequest = {
+  /**
+   * Base Url
+   */
+  base_url?: string | null
+  /**
+   * Api Key
+   */
+  api_key?: string | null
+  /**
+   * Model
+   */
+  model?: string | null
+}
+
+/**
+ * TestAiConnectionResponse
+ *
+ * Результат проверки подключения к LLM-шлюзу.
+ */
+export type TestAiConnectionResponse = {
+  /**
+   * Ok
+   */
+  ok: boolean
+  /**
+   * Model
+   */
+  model: string
+  /**
+   * Latency Ms
+   */
+  latency_ms: number
+  /**
+   * Reply
+   */
+  reply: string | null
+  /**
+   * Error
+   */
+  error: string | null
+}
+
+/**
  * Token
  */
 export type Token = {
@@ -1193,6 +1533,138 @@ export type TokenLoginRequest = {
 }
 
 /**
+ * UpdateAgentSettingsRequest
+ *
+ * Частичное обновление настроек ИИ-агента из веб-панели.
+ */
+export type UpdateAgentSettingsRequest = {
+  /**
+   * Enabled
+   */
+  enabled?: boolean | null
+  /**
+   * Base Url
+   */
+  base_url?: string | null
+  /**
+   * Api Key
+   */
+  api_key?: string | null
+  /**
+   * Model
+   */
+  model?: string | null
+  /**
+   * Triage Model
+   */
+  triage_model?: string | null
+  /**
+   * Memory Model
+   */
+  memory_model?: string | null
+  /**
+   * Custom System Prompt
+   */
+  custom_system_prompt?: string | null
+  /**
+   * Proactive Instructions
+   */
+  proactive_instructions?: string | null
+  /**
+   * Max Output Tokens
+   */
+  max_output_tokens?: number | null
+  /**
+   * Temperature
+   */
+  temperature?: number | null
+  /**
+   * Max Steps
+   */
+  max_steps?: number | null
+  /**
+   * Timeout Seconds
+   */
+  timeout_seconds?: number | null
+  /**
+   * Max Concurrent
+   */
+  max_concurrent?: number | null
+  /**
+   * Reply On Mention
+   */
+  reply_on_mention?: boolean | null
+  /**
+   * Reply On Reply
+   */
+  reply_on_reply?: boolean | null
+  /**
+   * Reply In Private
+   */
+  reply_in_private?: boolean | null
+  /**
+   * Context Messages
+   */
+  context_messages?: number | null
+  /**
+   * Context Chars
+   */
+  context_chars?: number | null
+  /**
+   * Thread Context Messages
+   */
+  thread_context_messages?: number | null
+  /**
+   * Thread Context Chars
+   */
+  thread_context_chars?: number | null
+  /**
+   * Proactive Debounce Seconds
+   */
+  proactive_debounce_seconds?: number | null
+  /**
+   * Proactive Cooldown Seconds
+   */
+  proactive_cooldown_seconds?: number | null
+  /**
+   * Proactive Confidence Threshold
+   */
+  proactive_confidence_threshold?: number | null
+  /**
+   * Memory Enabled
+   */
+  memory_enabled?: boolean | null
+  /**
+   * Global Memory Auto Update
+   */
+  global_memory_auto_update?: boolean | null
+  /**
+   * Memory Update Interval
+   */
+  memory_update_interval?: number | null
+  /**
+   * Memory Max Chars
+   */
+  memory_max_chars?: number | null
+  /**
+   * Retention Days
+   */
+  retention_days?: number | null
+}
+
+/**
+ * UpdateAiToolRequest
+ *
+ * Включение или выключение одного инструмента.
+ */
+export type UpdateAiToolRequest = {
+  /**
+   * Enabled
+   */
+  enabled: boolean
+}
+
+/**
  * UpdateBotSettingsRequest
  *
  * Update bot settings request schema.
@@ -1209,6 +1681,22 @@ export type UpdateBotSettingsRequest = {
 }
 
 /**
+ * UpdateChatMemoryRequest
+ *
+ * Обновление динамической памяти и/или статического контекста чата.
+ */
+export type UpdateChatMemoryRequest = {
+  /**
+   * Content
+   */
+  content?: string | null
+  /**
+   * Static Context
+   */
+  static_context?: string | null
+}
+
+/**
  * UpdateChatUserRequest
  */
 export type UpdateChatUserRequest = {
@@ -1216,6 +1704,30 @@ export type UpdateChatUserRequest = {
    * Is Superuser
    */
   is_superuser: boolean
+}
+
+/**
+ * UpdateMemoryRequest
+ *
+ * Обновление содержимого глобальной памяти.
+ */
+export type UpdateMemoryRequest = {
+  /**
+   * Content
+   */
+  content: string
+}
+
+/**
+ * UpdateProactiveChatRequest
+ *
+ * Переключение проактивного режима для чата.
+ */
+export type UpdateProactiveChatRequest = {
+  /**
+   * Enabled
+   */
+  enabled: boolean
 }
 
 /**
@@ -3010,6 +3522,319 @@ export type GetStatusApiAiStatusGetResponses = {
 
 export type GetStatusApiAiStatusGetResponse =
   GetStatusApiAiStatusGetResponses[keyof GetStatusApiAiStatusGetResponses]
+
+export type GetSettingsEndpointApiAiSettingsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/ai/settings'
+}
+
+export type GetSettingsEndpointApiAiSettingsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: AgentSettingsResponse
+}
+
+export type GetSettingsEndpointApiAiSettingsGetResponse =
+  GetSettingsEndpointApiAiSettingsGetResponses[keyof GetSettingsEndpointApiAiSettingsGetResponses]
+
+export type UpdateSettingsEndpointApiAiSettingsPutData = {
+  body: UpdateAgentSettingsRequest
+  path?: never
+  query?: never
+  url: '/api/ai/settings'
+}
+
+export type UpdateSettingsEndpointApiAiSettingsPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UpdateSettingsEndpointApiAiSettingsPutError =
+  UpdateSettingsEndpointApiAiSettingsPutErrors[keyof UpdateSettingsEndpointApiAiSettingsPutErrors]
+
+export type UpdateSettingsEndpointApiAiSettingsPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: AgentSettingsResponse
+}
+
+export type UpdateSettingsEndpointApiAiSettingsPutResponse =
+  UpdateSettingsEndpointApiAiSettingsPutResponses[keyof UpdateSettingsEndpointApiAiSettingsPutResponses]
+
+export type TestConnectionEndpointApiAiSettingsTestPostData = {
+  body: TestAiConnectionRequest
+  path?: never
+  query?: never
+  url: '/api/ai/settings/test'
+}
+
+export type TestConnectionEndpointApiAiSettingsTestPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type TestConnectionEndpointApiAiSettingsTestPostError =
+  TestConnectionEndpointApiAiSettingsTestPostErrors[keyof TestConnectionEndpointApiAiSettingsTestPostErrors]
+
+export type TestConnectionEndpointApiAiSettingsTestPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: TestAiConnectionResponse
+}
+
+export type TestConnectionEndpointApiAiSettingsTestPostResponse =
+  TestConnectionEndpointApiAiSettingsTestPostResponses[keyof TestConnectionEndpointApiAiSettingsTestPostResponses]
+
+export type ListModelsEndpointApiAiModelsGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Refresh
+     */
+    refresh?: boolean
+  }
+  url: '/api/ai/models'
+}
+
+export type ListModelsEndpointApiAiModelsGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ListModelsEndpointApiAiModelsGetError =
+  ListModelsEndpointApiAiModelsGetErrors[keyof ListModelsEndpointApiAiModelsGetErrors]
+
+export type ListModelsEndpointApiAiModelsGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: AiModelsResponse
+}
+
+export type ListModelsEndpointApiAiModelsGetResponse =
+  ListModelsEndpointApiAiModelsGetResponses[keyof ListModelsEndpointApiAiModelsGetResponses]
+
+export type ListToolsEndpointApiAiToolsGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/ai/tools'
+}
+
+export type ListToolsEndpointApiAiToolsGetResponses = {
+  /**
+   * Response List Tools Endpoint Api Ai Tools Get
+   *
+   * Successful Response
+   */
+  200: Array<AiToolResponse>
+}
+
+export type ListToolsEndpointApiAiToolsGetResponse =
+  ListToolsEndpointApiAiToolsGetResponses[keyof ListToolsEndpointApiAiToolsGetResponses]
+
+export type UpdateToolEndpointApiAiToolsToolNamePutData = {
+  body: UpdateAiToolRequest
+  path: {
+    /**
+     * Tool Name
+     */
+    tool_name: string
+  }
+  query?: never
+  url: '/api/ai/tools/{tool_name}'
+}
+
+export type UpdateToolEndpointApiAiToolsToolNamePutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UpdateToolEndpointApiAiToolsToolNamePutError =
+  UpdateToolEndpointApiAiToolsToolNamePutErrors[keyof UpdateToolEndpointApiAiToolsToolNamePutErrors]
+
+export type UpdateToolEndpointApiAiToolsToolNamePutResponses = {
+  /**
+   * Successful Response
+   */
+  200: AiToolResponse
+}
+
+export type UpdateToolEndpointApiAiToolsToolNamePutResponse =
+  UpdateToolEndpointApiAiToolsToolNamePutResponses[keyof UpdateToolEndpointApiAiToolsToolNamePutResponses]
+
+export type ListMemoriesApiAiMemoriesGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/ai/memories'
+}
+
+export type ListMemoriesApiAiMemoriesGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: AgentMemoriesResponse
+}
+
+export type ListMemoriesApiAiMemoriesGetResponse =
+  ListMemoriesApiAiMemoriesGetResponses[keyof ListMemoriesApiAiMemoriesGetResponses]
+
+export type UpdateGlobalMemoryApiAiMemoriesGlobalPutData = {
+  body: UpdateMemoryRequest
+  path?: never
+  query?: never
+  url: '/api/ai/memories/global'
+}
+
+export type UpdateGlobalMemoryApiAiMemoriesGlobalPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UpdateGlobalMemoryApiAiMemoriesGlobalPutError =
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutErrors[keyof UpdateGlobalMemoryApiAiMemoriesGlobalPutErrors]
+
+export type UpdateGlobalMemoryApiAiMemoriesGlobalPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: GlobalMemoryResponse
+}
+
+export type UpdateGlobalMemoryApiAiMemoriesGlobalPutResponse =
+  UpdateGlobalMemoryApiAiMemoriesGlobalPutResponses[keyof UpdateGlobalMemoryApiAiMemoriesGlobalPutResponses]
+
+export type DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData = {
+  body?: never
+  path: {
+    /**
+     * Chat Id
+     */
+    chat_id: string
+  }
+  query?: never
+  url: '/api/ai/memories/chats/{chat_id}'
+}
+
+export type DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteError =
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteErrors[keyof DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteErrors]
+
+export type DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponses = {
+  /**
+   * Successful Response
+   */
+  204: void
+}
+
+export type DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponse =
+  DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponses[keyof DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponses]
+
+export type UpdateChatMemoryApiAiMemoriesChatsChatIdPutData = {
+  body: UpdateChatMemoryRequest
+  path: {
+    /**
+     * Chat Id
+     */
+    chat_id: string
+  }
+  query?: never
+  url: '/api/ai/memories/chats/{chat_id}'
+}
+
+export type UpdateChatMemoryApiAiMemoriesChatsChatIdPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UpdateChatMemoryApiAiMemoriesChatsChatIdPutError =
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutErrors[keyof UpdateChatMemoryApiAiMemoriesChatsChatIdPutErrors]
+
+export type UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: ChatMemoryResponse
+}
+
+export type UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponse =
+  UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponses[keyof UpdateChatMemoryApiAiMemoriesChatsChatIdPutResponses]
+
+export type ListProactiveChatsApiAiProactiveGetData = {
+  body?: never
+  path?: never
+  query?: never
+  url: '/api/ai/proactive'
+}
+
+export type ListProactiveChatsApiAiProactiveGetResponses = {
+  /**
+   * Response List Proactive Chats Api Ai Proactive Get
+   *
+   * Successful Response
+   */
+  200: Array<ProactiveChatResponse>
+}
+
+export type ListProactiveChatsApiAiProactiveGetResponse =
+  ListProactiveChatsApiAiProactiveGetResponses[keyof ListProactiveChatsApiAiProactiveGetResponses]
+
+export type UpdateProactiveChatApiAiProactiveChatsChatIdPutData = {
+  body: UpdateProactiveChatRequest
+  path: {
+    /**
+     * Chat Id
+     */
+    chat_id: string
+  }
+  query?: never
+  url: '/api/ai/proactive/chats/{chat_id}'
+}
+
+export type UpdateProactiveChatApiAiProactiveChatsChatIdPutErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UpdateProactiveChatApiAiProactiveChatsChatIdPutError =
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutErrors[keyof UpdateProactiveChatApiAiProactiveChatsChatIdPutErrors]
+
+export type UpdateProactiveChatApiAiProactiveChatsChatIdPutResponses = {
+  /**
+   * Successful Response
+   */
+  200: ProactiveChatResponse
+}
+
+export type UpdateProactiveChatApiAiProactiveChatsChatIdPutResponse =
+  UpdateProactiveChatApiAiProactiveChatsChatIdPutResponses[keyof UpdateProactiveChatApiAiProactiveChatsChatIdPutResponses]
 
 export type ListSessionsApiAiSessionsGetData = {
   body?: never

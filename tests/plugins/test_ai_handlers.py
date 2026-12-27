@@ -11,11 +11,12 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from vkteams_client.enums import ChatAction
 
 from vkt_agent import AgentRunner
-from vkt_ai import agent as agent_module
+from vkt_ai import config as config_module
 from vkt_ai import handlers as handlers_module
 from vkt_ai import session as session_module
+from vkt_ai.config import save_ai_config
 from vkt_ai.events import install_events
-from vkt_ai.handlers import AgentConversationHandler, AskAgentHandler
+from vkt_ai.handlers import AgentConversationHandler
 from vkt_ai.models import AgentMessage, AgentSession, SessionStatus
 from vkt_ai.repositories import AgentSessionRepository
 from vkt_ai.session import SessionRequest, run_session
@@ -82,92 +83,18 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[SessionRequest]:
 @pytest.fixture
 def enabled(monkeypatch: pytest.MonkeyPatch) -> None:
     """Агент настроен и включён."""
-    monkeypatch.setattr(agent_module, "configured", lambda: True)
+    base = config_module.get_ai_settings().model_copy(
+        update={"enabled": True, "api_key": "test-key", "model": "test-model"}
+    )
+    monkeypatch.setattr(config_module, "get_ai_settings", lambda: base)
 
 
 @pytest.fixture
 def runner(monkeypatch: pytest.MonkeyPatch) -> AgentRunner:
     """Подменить агента отвечающей заглушкой."""
     stub = answering()
-    monkeypatch.setattr(session_module, "get_runner", lambda: stub)
+    monkeypatch.setattr(session_module, "get_runner", lambda config=None: stub)
     return stub
-
-
-def ai_event(text: str = "/ai кто дежурный?") -> Any:
-    return make_event("new_message", text=text)
-
-
-@pytest.mark.usefixtures("enabled", "session_factory")
-class TestAskCommand:
-    """``/ai``."""
-
-    async def test_without_question_shows_help(
-        self, fake_bot: FakeBot, asked: list[SessionRequest]
-    ) -> None:
-        await AskAgentHandler.callback(fake_bot, ai_event("/ai"))
-
-        assert "Спроси меня" in fake_bot.texts[0]
-        assert asked == []
-
-    async def test_spawns_without_answering(
-        self, fake_bot: FakeBot, asked: list[SessionRequest]
-    ) -> None:
-        """Пока агент думает, в чате висит «печатает…».
-
-        Сообщение-заглушка выглядело бы как ответ, которым не является, —
-        и оставалась бы в переписке навсегда.
-        """
-        await AskAgentHandler.callback(fake_bot, ai_event())
-
-        assert fake_bot.texts == []
-        assert len(asked) == 1
-
-    async def test_other_bots_cannot_spend_the_budget(
-        self, fake_bot: FakeBot, asked: list[SessionRequest]
-    ) -> None:
-        """`CommandHandler` отправителя не разбирает, а сессия платная."""
-        await AskAgentHandler.callback(
-            fake_bot, make_event("new_message_from_bot", text="/ai кто дежурный?")
-        )
-
-        assert asked == []
-        assert fake_bot.calls == []
-
-    async def test_disabled_agent_says_so(
-        self,
-        fake_bot: FakeBot,
-        asked: list[SessionRequest],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        monkeypatch.setattr(agent_module, "configured", lambda: False)
-
-        await AskAgentHandler.callback(fake_bot, ai_event())
-
-        assert "выключен" in fake_bot.texts[0]
-        assert asked == []
-
-    async def test_daily_budget_refuses(
-        self,
-        session: AsyncSession,
-        fake_bot: FakeBot,
-        asked: list[SessionRequest],
-        monkeypatch: pytest.MonkeyPatch,
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        """Превышение суточного бюджета — отказ и предупреждение в журнал."""
-        monkeypatch.setattr(handlers_module, "over_budget", _always_over)
-
-        with caplog.at_level("WARNING", logger="vkt_bot.events"):
-            await AskAgentHandler.callback(fake_bot, ai_event())
-
-        assert "лимит" in fake_bot.texts[0]
-        assert asked == []
-        assert "agent.limit_exceeded" in caplog.text
-
-
-async def _always_over(db: Any, user_id: str) -> bool:  # noqa: ARG001
-    """Бюджет исчерпан."""
-    return True
 
 
 @pytest.mark.usefixtures("enabled", "runner")
@@ -227,7 +154,7 @@ class TestSession:
     async def test_opens_thread_for_follow_ups(
         self, session: AsyncSession, fake_bot: FakeBot
     ) -> None:
-        """Тред заводится на сообщении-ответе — там продолжится разговор."""
+        """Если в чате включены обсуждения, ответ уходит строго в тред под вопросом."""
         from vkteams_client.types import ThreadAddResponse
 
         fake_bot.results["threads_add"] = ThreadAddResponse(
@@ -235,14 +162,21 @@ class TestSession:
         )
 
         await run_session(
-            fake_bot, SessionRequest(chat_id=CHAT, user_id=USER, question="?")
+            fake_bot,
+            SessionRequest(
+                chat_id=CHAT,
+                user_id=USER,
+                question="?",
+                question_msg_id="user-msg-42",
+            ),
         )
 
-        # Якорь — сообщение с ответом: продолжение уходит в обсуждение
-        # под ним, а не отдельной веткой в общем чате.
-        assert fake_bot.calls_of("threads_add")[0].kwargs["msg_id"] == "bot-msg-1"
+        assert fake_bot.calls_of("threads_add")[0].kwargs["msg_id"] == "user-msg-42"
+        send_call = fake_bot.calls_of("send_text")[0]
+        assert send_call.kwargs["chat_id"] == "999@chat.agent"
         row = (await AgentSessionRepository(session).list())[0]
         assert row.thread_id == "999@chat.agent"
+        assert row.anchor_msg_id == "user-msg-42"
 
     async def test_no_thread_inside_a_thread(
         self, session: AsyncSession, fake_bot: FakeBot
@@ -265,7 +199,7 @@ class TestSession:
     ) -> None:
         """Тишина вместо ответа — худший исход."""
 
-        def boom() -> AgentRunner:
+        def boom(config: Any = None) -> AgentRunner:  # noqa: ARG001
             msg = "шлюз лёг"
             raise RuntimeError(msg)
 
@@ -441,16 +375,12 @@ class TestConversation:
 
     async def test_private_chat_when_enabled(
         self,
+        session: AsyncSession,
         bot_dispatcher: Any,
         asked: list[SessionRequest],
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        from vkt_ai import config
-
-        settings = config.get_ai_settings().model_copy(
-            update={"reply_in_private": True}
-        )
-        monkeypatch.setattr(handlers_module, "get_ai_settings", lambda: settings)
+        await save_ai_config(session, {"reply_in_private": True})
+        await session.commit()
 
         await AgentConversationHandler.handle(
             make_event("new_message_private", text="просто вопрос"), bot_dispatcher
@@ -460,38 +390,19 @@ class TestConversation:
 
     async def test_mention_ignored_when_agent_disabled(
         self,
+        session: AsyncSession,
         bot_dispatcher: Any,
         asked: list[SessionRequest],
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Выключенный агент молчит, а не отвечает «выключен» на каждый `@`."""
-        monkeypatch.setattr(agent_module, "configured", lambda: False)
+        await save_ai_config(session, {"enabled": False})
+        await session.commit()
 
         await AgentConversationHandler.handle(
             make_event("new_message", text=f"@[{BOT_ID}] кто дежурный?"),
             bot_dispatcher,
         )
 
-        assert asked == []
-
-    async def test_budget_refuses(
-        self,
-        bot_dispatcher: Any,
-        fake_bot: FakeBot,
-        asked: list[SessionRequest],
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        async def spent(db: Any, user_id: str) -> bool:  # noqa: ARG001
-            return True
-
-        monkeypatch.setattr(handlers_module, "over_budget", spent)
-
-        await AgentConversationHandler.handle(
-            make_event("new_message", text=f"@[{BOT_ID}] кто дежурный?"),
-            bot_dispatcher,
-        )
-
-        assert "лимит" in fake_bot.texts[0]
         assert asked == []
 
 
@@ -654,15 +565,13 @@ class TestReply:
 
     async def test_can_be_switched_off(
         self,
+        session: AsyncSession,
         bot_dispatcher: Any,
         asked: list[SessionRequest],
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """В чате с потоком уведомлений на них отвечают друг другу."""
-        from vkt_ai import config
-
-        settings = config.get_ai_settings().model_copy(update={"reply_on_reply": False})
-        monkeypatch.setattr(handlers_module, "get_ai_settings", lambda: settings)
+        await save_ai_config(session, {"reply_on_reply": False})
+        await session.commit()
 
         await AgentConversationHandler.handle(
             make_event("new_message_reply"), bot_dispatcher
@@ -673,32 +582,10 @@ class TestReply:
     async def test_bots_answering_the_bot_are_ignored(
         self, bot_dispatcher: Any, asked: list[SessionRequest]
     ) -> None:
-        """Иначе два бота отвечали бы друг другу до конца бюджета."""
+        """Иначе два бота отвечали бы друг другу бесконечно."""
         await AgentConversationHandler.handle(
             make_event("new_message_from_bot", text="и правда?", parts=[reply_part()]),
             bot_dispatcher,
         )
 
         assert asked == []
-
-    async def test_command_picks_up_the_quote(
-        self, fake_bot: FakeBot, asked: list[SessionRequest]
-    ) -> None:
-        """`/ai о чём это?` ответом на сообщение."""
-        await AskAgentHandler.callback(
-            fake_bot,
-            make_event(
-                "new_message_reply",
-                text="/ai о чём это?",
-                parts=[
-                    reply_part(
-                        user_id="9876543210",
-                        first_name="Пётр",
-                        text="катим в пятницу",
-                    )
-                ],
-            ),
-        )
-
-        assert len(asked) == 1
-        assert asked[0].quoted == "Пётр Петров: катим в пятницу"

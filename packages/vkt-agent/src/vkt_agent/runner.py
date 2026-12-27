@@ -35,7 +35,7 @@ from .events import OnStep, Step, StepKind
 from .policy import Policy
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Sequence
+    from collections.abc import AsyncIterable, Iterable, Sequence
 
     from pydantic_ai.messages import ModelMessage
     from pydantic_ai.models import Model
@@ -88,6 +88,8 @@ class AgentRunner:
         policy: Policy | None = None,
         max_steps: int = 8,
         timeout: float = 120.0,
+        enabled_tools: Iterable[str] | None = None,
+        model_settings: dict[str, Any] | None = None,
     ) -> None:
         self.max_steps = max_steps
         self.timeout = timeout
@@ -96,7 +98,10 @@ class AgentRunner:
             model,
             deps_type=AgentDeps,
             instructions=instructions,
-            toolsets=[registry.toolset(policy or Policy())],
+            toolsets=[
+                registry.toolset(policy or Policy(), enabled_tools=enabled_tools)
+            ],
+            model_settings=model_settings or None,  # type: ignore[arg-type]
         )
 
     async def run(

@@ -1,13 +1,8 @@
-"""API агента для панели: сессии и расход токенов.
+"""API агента для панели: сессии, расход, настройки, память и проактивность.
 
-Доступ устроен как в ленте событий: админ видит всё, обычный участник —
-только свои сессии. Вопрос, заданный агенту, говорит о человеке не
-меньше, чем ответ, поэтому чужие диалоги не показываются никому.
-
-Отдельная предосторожность — автоконтекст. В первом сообщении диалога
-лежит подложенная в промпт переписка чата; наружу она не уходит
-(`prompts.strip_context`), иначе панель стала бы вторым способом читать
-чужие чаты — в обход проверок инструмента `chat_messages`.
+Доступ к сессиям устроен как в ленте событий: админ видит всё, обычный
+участник — только свои сессии. Настройки, память и переключатели
+проактивности доступны только администраторам.
 """
 
 from __future__ import annotations
@@ -15,17 +10,32 @@ from __future__ import annotations
 import datetime
 import math
 import uuid
+from typing import Any
 
 import sqlalchemy as sa
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from vkt_bot.core.chats import resolve_chat_titles
+from vkteams_client.enums import ChatType
+from vkt_bot.core.chats import not_a_thread_condition, resolve_chat_titles
+from vkt_bot.core.events import Actor, emit
 from vkt_bot.core.models import Chat, ChatUser
 from vkt_bot.db.query import Query as DbQuery
-from vkt_bot.webapp.dependencies import CurrentUser, SessionDep, is_admin
+from vkt_bot.webapp.dependencies import (
+    CurrentAdminUser,
+    CurrentUser,
+    SessionDep,
+    is_admin,
+)
 
-from .agent import agent_enabled, configured
-from .config import get_ai_settings
+from . import events as ai_events
+from .agent import fetch_available_models, test_model_connection
+from .config import (
+    RuntimeAiConfig,
+    list_proactive_chat_ids,
+    load_ai_config,
+    save_ai_config,
+    set_chat_proactive,
+)
 from .models import AgentMessage, AgentSession, SessionStatus
 from .prompts import strip_context
 from .queries import (
@@ -35,21 +45,97 @@ from .queries import (
     FilterByUser,
     OrderByCreated,
 )
-from .repositories import AgentMessageRepository, AgentSessionRepository
+from .repositories import (
+    AgentMemoryRepository,
+    AgentMessageRepository,
+    AgentSessionRepository,
+)
 from .schemas import (
+    AgentMemoriesResponse,
     AgentMessageResponse,
     AgentSessionDetailResponse,
     AgentSessionResponse,
+    AgentSettingsResponse,
     AgentStatusResponse,
     AgentUsageActor,
     AgentUsagePoint,
     AgentUsageResponse,
     AgentUsageTotals,
+    AiModelOption,
+    AiModelsResponse,
+    AiToolResponse,
+    ChatMemoryResponse,
+    GlobalMemoryResponse,
     PaginatedAgentSessionsResponse,
+    ProactiveChatResponse,
+    TestAiConnectionRequest,
+    TestAiConnectionResponse,
+    UpdateAgentSettingsRequest,
+    UpdateAiToolRequest,
+    UpdateChatMemoryRequest,
+    UpdateMemoryRequest,
+    UpdateProactiveChatRequest,
 )
 from .session import day_start
+from .tools import registry
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
+
+#: Подписи инструментов для веб-панели (по одной строке на каждый инструмент).
+_TOOL_META: dict[str, tuple[str, str]] = {
+    "chat_messages": (
+        "Переписка чата",
+        "Поиск и чтение истории сообщений в чатах участника",
+    ),
+    "recent_events": (
+        "Журнал событий",
+        "Просмотр последних событий и аудита чата",
+    ),
+    "user_roles": (
+        "Роли пользователя",
+        "Просмотр ролей, назначенных конкретному участнику",
+    ),
+    "role_members": (
+        "Участники роли",
+        "Список всех участников, носящих указанную роль",
+    ),
+    "find_chats": (
+        "Поиск чатов",
+        "Поиск чатов бота по названию или идентификатору",
+    ),
+    "chat_members": (
+        "Состав чата",
+        "Просмотр списка участников конкретного чата",
+    ),
+    "chat_info": (
+        "Профиль чата",
+        "Название, описание, правила и настройки чата",
+    ),
+    "user_info": (
+        "Профиль пользователя",
+        "Имя, ник, описание «о себе» и роли участника",
+    ),
+    "assign_role": (
+        "Назначить роль",
+        "Выдать роль пользователю (админ или менеджер роли)",
+    ),
+    "revoke_role": (
+        "Снять роль",
+        "Отозвать роль у пользователя (админ или менеджер роли)",
+    ),
+    "create_role": (
+        "Создать роль",
+        "Создать новую глобальную роль (только админ)",
+    ),
+    "remember_fact": (
+        "Запомнить факт",
+        "Явно добавить факт в динамическую память текущего чата",
+    ),
+    "send_chat_message": (
+        "Отправить сообщение",
+        "Отправить сообщение в указанный чат или личку от имени бота (только админ)",
+    ),
+}
 
 #: Сколько строк в топах расхода. Больше — это уже не сводка.
 TOP_SIZE = 10
@@ -58,33 +144,393 @@ TOP_SIZE = 10
 QUESTION_PREVIEW = 200
 
 
+def _as_utc(dt: datetime.datetime | None) -> datetime.datetime | None:
+    """Пометить naive UTC-время таймзоной UTC, чтобы фронт не трактовал его как локальное."""
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=datetime.UTC) if dt.tzinfo is None else dt
+
+
+def _memory_updated_at(row: Any | None) -> datetime.datetime | None:
+    """Время последнего реального обновления памяти (игнорируя пустые строки-счётчики)."""
+    if row is None or (row.updated_by is None and not (row.content or "").strip()):
+        return None
+    return _as_utc(row.updated_at)
+
+
+def _settings_response(cfg: RuntimeAiConfig) -> AgentSettingsResponse:
+    return AgentSettingsResponse(
+        enabled=cfg.enabled,
+        base_url=cfg.base_url,
+        api_key_set=bool(cfg.api_key),
+        model=cfg.model,
+        triage_model=cfg.triage_model,
+        memory_model=cfg.memory_model,
+        custom_system_prompt=cfg.custom_system_prompt,
+        proactive_instructions=cfg.proactive_instructions,
+        max_output_tokens=cfg.max_output_tokens,
+        temperature=cfg.temperature,
+        max_steps=cfg.max_steps,
+        timeout_seconds=cfg.timeout_seconds,
+        max_concurrent=cfg.max_concurrent,
+        reply_on_mention=cfg.reply_on_mention,
+        reply_on_reply=cfg.reply_on_reply,
+        reply_in_private=cfg.reply_in_private,
+        context_messages=cfg.context_messages,
+        context_chars=cfg.context_chars,
+        thread_context_messages=cfg.thread_context_messages,
+        thread_context_chars=cfg.thread_context_chars,
+        proactive_debounce_seconds=cfg.proactive_debounce_seconds,
+        proactive_cooldown_seconds=cfg.proactive_cooldown_seconds,
+        proactive_confidence_threshold=cfg.proactive_confidence_threshold,
+        memory_enabled=cfg.memory_enabled,
+        global_memory_auto_update=cfg.global_memory_auto_update,
+        memory_update_interval=cfg.memory_update_interval,
+        memory_max_chars=cfg.memory_max_chars,
+        retention_days=cfg.retention_days,
+    )
+
+
 @router.get("/status", response_model=AgentStatusResponse)
 async def get_status(session: SessionDep, _: CurrentUser) -> AgentStatusResponse:
-    """Включён ли агент и с какими лимитами.
-
-    Панель без этого не отличила бы «агента выключили» от «никто ещё не
-    спрашивал»: и там, и там пустой список.
-    """
-    settings = get_ai_settings()
+    """Включён ли агент и с какими основными параметрами."""
+    cfg = await load_ai_config(session)
     return AgentStatusResponse(
-        configured=configured(),
-        enabled=await agent_enabled(session),
-        model=settings.model,
-        max_steps=settings.max_steps,
-        context_messages=settings.context_messages,
-        daily_token_budget=settings.daily_token_budget,
-        retention_days=settings.retention_days,
+        configured=cfg.configured,
+        enabled=cfg.active,
+        model=cfg.model,
+        triage_model=cfg.effective_triage_model,
+        max_steps=cfg.max_steps,
+        context_messages=cfg.context_messages,
+        retention_days=cfg.retention_days,
+    )
+
+
+@router.get("/settings", response_model=AgentSettingsResponse)
+async def get_settings_endpoint(
+    session: SessionDep, _: CurrentAdminUser
+) -> AgentSettingsResponse:
+    """Полные настройки ИИ-агента (только админ)."""
+    cfg = await load_ai_config(session)
+    return _settings_response(cfg)
+
+
+@router.put("/settings", response_model=AgentSettingsResponse)
+async def update_settings_endpoint(
+    body: UpdateAgentSettingsRequest,
+    session: SessionDep,
+    current_user: CurrentAdminUser,
+) -> AgentSettingsResponse:
+    """Обновить настройки ИИ-агента без перезапуска бота (только админ)."""
+    updates = body.model_dump(exclude_unset=True)
+    cfg = await save_ai_config(session, updates)
+    # API-ключ в журнал аудита не попадает.
+    logged_keys = [key for key in updates if key != "api_key"]
+    if "api_key" in updates:
+        logged_keys.append("api_key(обновлён)")
+    await emit(
+        session,
+        ai_events.SETTINGS_UPDATED,
+        actor=Actor.from_user(current_user),
+        payload={"fields": ", ".join(logged_keys)},
+    )
+    await session.commit()
+    return _settings_response(cfg)
+
+
+@router.post("/settings/test", response_model=TestAiConnectionResponse)
+async def test_connection_endpoint(
+    body: TestAiConnectionRequest,
+    session: SessionDep,
+    _: CurrentAdminUser,
+) -> TestAiConnectionResponse:
+    """Проверить подключение к LLM-шлюзу и модели (только админ)."""
+    cfg = await load_ai_config(session)
+    base_url = (body.base_url or cfg.base_url).strip()
+    model = (body.model or cfg.model).strip()
+    # Не отправляем сохранённый API-ключ на другой несохранённый адрес шлюза.
+    if not body.api_key and base_url.rstrip("/") != cfg.base_url.rstrip("/"):
+        return TestAiConnectionResponse(
+            ok=False,
+            model=model,
+            latency_ms=0,
+            reply=None,
+            error="При смене URL шлюза укажите API-ключ или сначала сохраните новый URL.",
+        )
+    api_key = body.api_key.strip() if body.api_key else cfg.api_key
+    ok, latency_ms, reply, error = await test_model_connection(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+    )
+    return TestAiConnectionResponse(
+        ok=ok,
+        model=model,
+        latency_ms=latency_ms,
+        reply=reply,
+        error=error,
+    )
+
+
+@router.get("/models", response_model=AiModelsResponse)
+async def list_models_endpoint(
+    session: SessionDep,
+    _: CurrentAdminUser,
+    refresh: bool = False,
+) -> AiModelsResponse:
+    """Список доступных моделей с настроенного шлюза (только админ)."""
+    cfg = await load_ai_config(session)
+    items, error = await fetch_available_models(
+        base_url=cfg.base_url,
+        api_key=cfg.api_key,
+        force_refresh=refresh,
+    )
+    return AiModelsResponse(
+        items=[AiModelOption(**item) for item in items],
+        error=error,
+    )
+
+
+@router.get("/tools", response_model=list[AiToolResponse])
+async def list_tools_endpoint(
+    session: SessionDep, _: CurrentAdminUser
+) -> list[AiToolResponse]:
+    """Список всех зарегистрированных инструментов агента (только админ)."""
+    cfg = await load_ai_config(session)
+    disabled = set(cfg.disabled_tools)
+    result: list[AiToolResponse] = []
+    for spec in registry.specs():
+        title, description = _TOOL_META.get(spec.name, (spec.name, ""))
+        result.append(
+            AiToolResponse(
+                name=spec.name,
+                title=title,
+                description=description,
+                enabled=spec.name not in disabled,
+                admin_only=spec.admin_only,
+                mutates=spec.mutates,
+            )
+        )
+    return result
+
+
+@router.put("/tools/{tool_name}", response_model=AiToolResponse)
+async def update_tool_endpoint(
+    tool_name: str,
+    body: UpdateAiToolRequest,
+    session: SessionDep,
+    _: CurrentAdminUser,
+) -> AiToolResponse:
+    """Включить или выключить конкретный инструмент агента (только админ)."""
+    spec = registry.get(tool_name)
+    if spec is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Tool not found"
+        )
+
+    cfg = await load_ai_config(session)
+    disabled = set(cfg.disabled_tools)
+    if body.enabled:
+        disabled.discard(tool_name)
+    else:
+        disabled.add(tool_name)
+
+    await save_ai_config(session, {"disabled_tools": sorted(disabled)})
+    await session.commit()
+
+    title, description = _TOOL_META.get(spec.name, (spec.name, ""))
+    return AiToolResponse(
+        name=spec.name,
+        title=title,
+        description=description,
+        enabled=body.enabled,
+        admin_only=spec.admin_only,
+        mutates=spec.mutates,
+    )
+
+
+@router.get("/memories", response_model=AgentMemoriesResponse)
+async def list_memories(
+    session: SessionDep, _: CurrentAdminUser
+) -> AgentMemoriesResponse:
+    """Глобальная память и список памяти по чатам (только админ)."""
+    repo = AgentMemoryRepository(session)
+    global_row = await repo.get_global()
+    chat_rows = await repo.list_chat_memories()
+
+    chat_ids = [row.chat_id for row in chat_rows if row.chat_id]
+    chats = (
+        (
+            await session.scalars(
+                sa.select(Chat).where(Chat.id.in_(chat_ids), not_a_thread_condition())
+            )
+        ).all()
+        if chat_ids
+        else []
+    )
+    visible_chat_ids = {chat.id for chat in chats}
+    chat_titles = await resolve_chat_titles(session, list(chats))
+
+    return AgentMemoriesResponse(
+        global_memory=GlobalMemoryResponse(
+            content=global_row.content if global_row else "",
+            updated_at=_memory_updated_at(global_row),
+            updated_by=global_row.updated_by if global_row else None,
+        ),
+        chats=[
+            ChatMemoryResponse(
+                chat_id=row.chat_id or "",
+                chat_title=chat_titles.get(row.chat_id or ""),
+                content=row.content,
+                static_context=row.static_context,
+                pending_messages=row.pending_messages,
+                updated_at=_memory_updated_at(row),
+                updated_by=row.updated_by,
+            )
+            for row in chat_rows
+            if row.chat_id and row.chat_id in visible_chat_ids
+        ],
+    )
+
+
+@router.put("/memories/global", response_model=GlobalMemoryResponse)
+async def update_global_memory(
+    body: UpdateMemoryRequest,
+    session: SessionDep,
+    current_user: CurrentAdminUser,
+) -> GlobalMemoryResponse:
+    """Обновить глобальную память агента (только админ)."""
+    repo = AgentMemoryRepository(session)
+    row = await repo.upsert_global(body.content.strip(), updated_by=current_user.id)
+    await session.commit()
+    await session.refresh(row)
+    return GlobalMemoryResponse(
+        content=row.content,
+        updated_at=_memory_updated_at(row),
+        updated_by=row.updated_by,
+    )
+
+
+@router.put("/memories/chats/{chat_id}", response_model=ChatMemoryResponse)
+async def update_chat_memory(
+    chat_id: str,
+    body: UpdateChatMemoryRequest,
+    session: SessionDep,
+    current_user: CurrentAdminUser,
+) -> ChatMemoryResponse:
+    """Обновить динамическую память и/или статический контекст чата (только админ)."""
+    repo = AgentMemoryRepository(session)
+    row = await repo.upsert_chat(
+        chat_id,
+        body.content.strip() if body.content is not None else None,
+        static_context=(
+            body.static_context.strip() if body.static_context is not None else None
+        ),
+        updated_by=current_user.id,
+    )
+    await session.commit()
+    await session.refresh(row)
+
+    chat = await session.scalar(sa.select(Chat).where(Chat.id == chat_id))
+    titles = await resolve_chat_titles(session, [chat] if chat else [])
+    return ChatMemoryResponse(
+        chat_id=chat_id,
+        chat_title=titles.get(chat_id),
+        content=row.content,
+        static_context=row.static_context,
+        pending_messages=row.pending_messages,
+        updated_at=_memory_updated_at(row),
+        updated_by=row.updated_by,
+    )
+
+
+@router.delete(
+    "/memories/chats/{chat_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+)
+async def delete_chat_memory(
+    chat_id: str,
+    session: SessionDep,
+    _: CurrentAdminUser,
+) -> Response:
+    """Очистить память конкретного чата (только админ)."""
+    await AgentMemoryRepository(session).clear_chat(chat_id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/proactive", response_model=list[ProactiveChatResponse])
+async def list_proactive_chats(
+    session: SessionDep, _: CurrentAdminUser
+) -> list[ProactiveChatResponse]:
+    """Список чатов (личные и группы, без обсуждений) с флагом проактивности и памятью."""
+    chats = list(
+        (
+            await session.scalars(
+                sa.select(Chat)
+                .where(not_a_thread_condition())
+                .order_by(Chat.title, Chat.id)
+            )
+        ).all()
+    )
+    titles = await resolve_chat_titles(session, chats)
+    enabled_ids = await list_proactive_chat_ids(session)
+    memories = {
+        row.chat_id: row
+        for row in await AgentMemoryRepository(session).list_chat_memories()
+        if row.chat_id
+    }
+
+    return [
+        ProactiveChatResponse(
+            chat_id=chat.id,
+            chat_title=titles.get(chat.id),
+            chat_type=chat.type,
+            proactive_enabled=chat.id in enabled_ids,
+            memory_content=memories[chat.id].content if chat.id in memories else "",
+            static_context=(
+                memories[chat.id].static_context if chat.id in memories else ""
+            ),
+            memory_updated_at=_memory_updated_at(memories.get(chat.id)),
+            pending_messages=(
+                memories[chat.id].pending_messages if chat.id in memories else 0
+            ),
+        )
+        for chat in chats
+    ]
+
+
+@router.put("/proactive/chats/{chat_id}", response_model=ProactiveChatResponse)
+async def update_proactive_chat(
+    chat_id: str,
+    body: UpdateProactiveChatRequest,
+    session: SessionDep,
+    _: CurrentAdminUser,
+) -> ProactiveChatResponse:
+    """Включить или выключить проактивный режим для чата (только админ)."""
+    await set_chat_proactive(session, chat_id, enabled=body.enabled)
+    await session.commit()
+
+    chat = await session.scalar(sa.select(Chat).where(Chat.id == chat_id))
+    titles = await resolve_chat_titles(session, [chat] if chat else [])
+    mem = await AgentMemoryRepository(session).get_chat(chat_id)
+    return ProactiveChatResponse(
+        chat_id=chat_id,
+        chat_title=titles.get(chat_id),
+        chat_type=chat.type if chat else ChatType.GROUP,
+        proactive_enabled=body.enabled,
+        memory_content=mem.content if mem else "",
+        static_context=mem.static_context if mem else "",
+        memory_updated_at=_memory_updated_at(mem),
+        pending_messages=mem.pending_messages if mem else 0,
     )
 
 
 async def first_questions(
     session: SessionDep, ids: list[uuid.UUID]
 ) -> dict[uuid.UUID, str]:
-    """Первый вопрос каждой сессии — одним запросом, без N+1.
-
-    Берётся минимальный id сообщения роли ``user``: сообщения в диалоге
-    идут по возрастанию, а `created_at` у соседних совпадает.
-    """
+    """Первый вопрос каждой сессии — одним запросом, без N+1."""
     if not ids:
         return {}
     firsts = (
@@ -148,8 +594,6 @@ async def list_sessions(
     session: SessionDep,
     current_user: CurrentUser,
     page: int = Query(1, ge=1),
-    # Без потолка один запрос с ``size=100000`` выгружает все диалоги
-    # разом — и базе, и памяти это заметно.
     size: int = Query(20, ge=1, le=100),
     user_id: str | None = None,
     chat_id: str | None = None,
@@ -157,11 +601,7 @@ async def list_sessions(
     start_date: datetime.datetime | None = None,
     end_date: datetime.datetime | None = None,
 ) -> PaginatedAgentSessionsResponse:
-    """Диалоги с агентом.
-
-    Админ видит все, остальные — только свои: фильтр по участнику для них
-    не расширяет выдачу, а сужает её внутри собственных сессий.
-    """
+    """Диалоги с агентом."""
     queries: list[DbQuery] = [OrderByCreated(descending=True)]
     if chat_id:
         queries.append(FilterByChat(chat_id=chat_id))
@@ -210,8 +650,6 @@ async def get_session(
     """Ход одного диалога."""
     row = await AgentSessionRepository(session).get_or_none(session_id)
     if row is None or not (is_admin(current_user) or row.user_id == current_user.id):
-        # Чужая сессия отвечает так же, как несуществующая: иначе по кодам
-        # ответа перебирается чужая активность.
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
@@ -244,8 +682,7 @@ async def get_session(
 
 
 def as_date(value: object) -> datetime.date:
-    """Привести ``date(timestamp)`` к дате: PostgreSQL отдаёт ``date``,
-    SQLite — строку. То же приведение, что в сводке панели."""
+    """Привести ``date(timestamp)`` к дате."""
     if isinstance(value, datetime.datetime):
         return value.date()
     if isinstance(value, datetime.date):
@@ -259,12 +696,7 @@ async def get_usage(
     current_user: CurrentUser,
     days: int = Query(14, ge=1, le=90),
 ) -> AgentUsageResponse:
-    """Расход токенов за период.
-
-    Админ видит всех, обычный участник — только себя. Топы у него пустые
-    не потому, что данных нет, а потому что чужой расход — это чужая
-    активность.
-    """
+    """Расход токенов за период."""
     admin = is_admin(current_user)
     first_day = datetime.date.today() - datetime.timedelta(days=days - 1)
     since = datetime.datetime.combine(first_day, datetime.time.min)
@@ -324,7 +756,6 @@ async def get_usage(
         ],
         top_users=await top_actors(session, scope, by_user=True) if admin else [],
         top_chats=await top_actors(session, scope, by_user=False),
-        daily_token_budget=get_ai_settings().daily_token_budget,
         spent_today=await AgentSessionRepository(session).tokens_since(
             current_user.id, day_start()
         ),
@@ -358,8 +789,6 @@ async def top_actors(
         titles = {user.id: user.display_name for user in found}
     else:
         found = (await session.scalars(sa.select(Chat).where(Chat.id.in_(ids)))).all()
-        # У обсуждения своего чата в таблице нет, а название треда пустое —
-        # показываем идентификатор, иначе строка выглядит безымянной.
         titles = {chat.id: chat.title or chat.id for chat in found}
 
     return [

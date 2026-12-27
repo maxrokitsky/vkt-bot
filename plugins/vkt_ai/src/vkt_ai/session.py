@@ -5,8 +5,9 @@
 ``trace_id`` приходится прокидывать явно — иначе связь записи в панели с
 логами рвётся.
 
-Любое исключение здесь превращается в сообщение пользователю «не смог,
-вот причина», а не в тишину.
+Если в групповом чате включены обсуждения, ответ отправляется **строго
+внутри обсуждения** под сообщением пользователя (``ensure_thread_for_message``),
+не засоряя основной чат.
 """
 
 from __future__ import annotations
@@ -23,18 +24,18 @@ from pydantic_ai.messages import ModelMessagesTypeAdapter, ModelRequest, TextPar
 from vkt_agent import AgentActor, AgentDeps
 from vkt_bot.core.events import Actor, emit
 from vkt_bot.core.messages import history_enabled
-from vkt_bot.core.models.event import ActorType
 from vkt_bot.core.models.role import Role, RoleAssignment
 from vkt_bot.core.repositories.user import ChatUserRepository
-from vkt_bot.core.threads import get_or_create_thread
+from vkt_bot.core.threads import ensure_thread_for_message
 from vkt_bot.db.session import async_session
 
 from . import events as ai_events
-from .agent import get_runner
-from .config import get_ai_settings
-from .context import build_context
-from .models import AgentMessage, AgentSession, SessionStatus
 from .activity import ChatActivity
+from .agent import get_runner
+from .config import load_ai_config
+from .context import build_context, load_memory_snapshot
+from .formatting import markdown_to_html
+from .models import AgentMessage, AgentSession, SessionStatus
 from .prompts import build_prompt
 from .repositories import (
     AgentMessageRepository,
@@ -60,40 +61,31 @@ class SessionRequest:
 
     #: Чат, где задан вопрос. У обсуждения это ``chatId`` треда.
     chat_id: str
-    #: Кто спрашивает.
+    #: Кто спрашивает (или автор сообщения-триггера в проактивном режиме).
     user_id: str
     question: str
-    #: Сообщение с вопросом: из автоконтекста его убираем, чтобы не
-    #: дублировать.
+    #: Сообщение с вопросом: на нём открывается тред (если обсуждения
+    #: включены), и из автоконтекста оно убирается, чтобы не дублировать.
     question_msg_id: str | None = None
     #: Вопрос задан внутри обсуждения.
     chat_is_thread: bool = False
-    #: Сообщение, на которое отвечали, — «Пётр Петров: текст». Без него
-    #: «о чём это?» ответом на чужую реплику для модели бессмысленно.
+    #: Сообщение, на которое отвечали, — «Пётр Петров: текст».
     quoted: str | None = None
     #: Продолжение уже начатого диалога.
     session_id: uuid.UUID | None = None
+    #: Проактивное вмешательство бота (не шумим об ошибках в чат).
+    proactive: bool = False
     trace_id: str | None = None
 
     def as_payload(self) -> dict[str, Any]:
-        """Запрос как JSON-совместимый словарь: он поедет через Redis.
-
-        ``uuid`` приводится к строке руками: taskiq гонит аргумент через
-        ``json.dumps``, а тот на ``UUID`` падает — причём падает уже
-        внутри ``kiq()``, то есть в хендлере.
-        """
+        """Запрос как JSON-совместимый словарь: он поедет через Redis."""
         data = dataclasses.asdict(self)
         data["session_id"] = str(self.session_id) if self.session_id else None
         return data
 
     @classmethod
     def from_payload(cls, data: Mapping[str, Any]) -> SessionRequest:
-        """Собрать запрос обратно.
-
-        Неизвестные ключи отбрасываются намеренно: во время выкладки в
-        очереди лежат сообщения, собранные предыдущей версией, и
-        появившееся поле не должно ронять воркер.
-        """
+        """Собрать запрос обратно; неизвестные ключи отбрасываются."""
         known = {field.name for field in dataclasses.fields(cls)}
         kwargs = {key: value for key, value in data.items() if key in known}
         if kwargs.get("session_id"):
@@ -102,51 +94,36 @@ class SessionRequest:
 
 
 async def run_session(bot: VKTeams, request: SessionRequest) -> None:
-    """Отработать вопрос и ответить в чат."""
-    limiter = concurrency_limiter(get_ai_settings().max_concurrent)
+    """Отработать вопрос и ответить в чат или обсуждение."""
     context = {"chat_id": request.chat_id, "user_id": request.user_id}
     if request.trace_id:
         context["trace_id"] = request.trace_id
 
     with structlog.contextvars.bound_contextvars(**context):
-        async with limiter:
-            try:
+        try:
+            async with async_session() as db:
+                config = await load_ai_config(db)
+            limiter = concurrency_limiter(config.max_concurrent)
+            async with limiter:
                 await _run(bot, request)
-            except Exception:
-                logger.exception("agent.session_failed", chat_id=request.chat_id)
+        except Exception:
+            logger.exception("agent.session_failed", chat_id=request.chat_id)
+            if not request.proactive:
                 await _say(
                     bot,
-                    request,
+                    request.chat_id,
                     "Не получилось ответить: внутренняя ошибка. Она записана в журнал.",
                 )
 
 
 async def _run(bot: VKTeams, request: SessionRequest) -> None:
-    settings = get_ai_settings()
-
     async with async_session() as db:
+        config = await load_ai_config(db)
+        if not config.active:
+            return
+
         sessions = AgentSessionRepository(db)
         messages = AgentMessageRepository(db)
-
-        if await over_budget(db, request.user_id):
-            # Между постановкой в очередь и запуском бюджет мог выбрать
-            # кто угодно, включая соседние задачи того же человека.
-            # Сессию не заводим: она стоила бы строки в журнале и
-            # ничего бы не дала.
-            await emit(
-                db,
-                ai_events.LIMIT_EXCEEDED,
-                actor=Actor(ActorType.USER, request.user_id, request.user_id),
-                chat_id=request.chat_id,
-                payload={"reason": "суточный бюджет токенов"},
-            )
-            await db.commit()
-            await _say(
-                bot,
-                request,
-                "На сегодня лимит запросов к агенту исчерпан. Попробуй завтра.",
-            )
-            return
 
         row = await _session_row(db, request)
         actor = await _actor(db, request.user_id)
@@ -162,32 +139,58 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
             history_enabled=await history_enabled(db, request.chat_id),
         )
 
-        # Автоконтекст нужен только в начале разговора: дальше история
-        # диалога уже несёт всё, что модель успела узнать.
         prompt = request.question
         if not history:
+            memory = await load_memory_snapshot(db, request.chat_id)
+            if request.chat_is_thread:
+                ctx_limit = config.thread_context_messages
+                ctx_chars = config.thread_context_chars
+            else:
+                ctx_limit = config.context_messages
+                ctx_chars = config.context_chars
+
             chat_history = (
                 await build_context(
                     db,
                     request.chat_id,
-                    limit=settings.context_messages,
-                    max_chars=settings.context_chars,
-                    skip_msg_id=request.question_msg_id,
+                    limit=ctx_limit,
+                    max_chars=ctx_chars,
+                    skip_msg_id=None if request.proactive else request.question_msg_id,
+                    is_thread=request.chat_is_thread,
                 )
                 if deps.history_enabled
                 else None
             )
-            prompt = build_prompt(request.question, chat_history, request.quoted)
+            prompt = build_prompt(
+                request.question,
+                chat_history,
+                request.quoted,
+                global_memory=memory.global_memory,
+                static_context=memory.static_context,
+                chat_memory=memory.chat_memory,
+            )
 
-        # Индикатор «печатает…» держится ровно столько, сколько агент
-        # работает, и гаснет сам на выходе из блока.
-        async with ChatActivity(bot, request.chat_id) as activity:
-            result = await get_runner().run(
+        # В проактивной сессии мутирующие инструменты отключены: бот может
+        # проверять данные и предлагать действия, но не выполнять их сам.
+        runner = (
+            get_runner(config, allow_mutations=False)
+            if request.proactive
+            else get_runner(config)
+        )
+        if request.proactive:
+            result = await runner.run(
                 deps,
                 prompt,
                 message_history=_restore(history),
-                on_step=activity.on_step,
             )
+        else:
+            async with ChatActivity(bot, request.chat_id) as activity:
+                result = await runner.run(
+                    deps,
+                    prompt,
+                    message_history=_restore(history),
+                    on_step=activity.on_step,
+                )
 
         for message in result.messages:
             db.add(_stored(row.id, message))
@@ -216,9 +219,12 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
                 payload={"reason": result.error},
             )
         else:
+            event_type = (
+                ai_events.PROACTIVE_REPLIED if request.proactive else ai_events.ANSWERED
+            )
             await emit(
                 db,
-                ai_events.ANSWERED,
+                event_type,
                 chat_id=request.chat_id,
                 entity=(ai_events.ENTITY_AGENT_SESSION, str(row.id)),
                 payload={"tokens": result.input_tokens + result.output_tokens},
@@ -228,12 +234,35 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
         thread_id = row.thread_id
         session_id = row.id
 
-    answer_msg_id = await _say(bot, request, result.output)
+    if result.error and request.proactive:
+        return
 
-    # Тред заводится на сообщении-ответе: продолжение разговора уходит
-    # туда, а в общем чате не появляется вторая ветка обсуждения.
-    if thread_id is None and answer_msg_id and not request.chat_is_thread:
-        await _open_thread(bot, request, session_id, answer_msg_id)
+    # Если в чате включены обсуждения, отвечаем строго внутри обсуждения
+    # под сообщением пользователя, не засоряя основной чат.
+    if thread_id is not None:
+        answer_msg_id = await _say(bot, thread_id, result.output)
+        if answer_msg_id:
+            await _remember_anchor(
+                session_id, thread_id=thread_id, anchor_msg_id=answer_msg_id
+            )
+        return
+
+    if not request.chat_is_thread and request.question_msg_id:
+        resolved_thread = await ensure_thread_for_message(
+            bot, request.chat_id, request.question_msg_id
+        )
+        if resolved_thread is not None:
+            await _say(bot, resolved_thread, result.output)
+            await _remember_anchor(
+                session_id,
+                thread_id=resolved_thread,
+                anchor_msg_id=request.question_msg_id,
+            )
+            return
+
+    answer_msg_id = await _say(bot, request.chat_id, result.output)
+    if answer_msg_id:
+        await _remember_anchor(session_id, anchor_msg_id=answer_msg_id)
 
 
 async def _session_row(db: AsyncSession, request: SessionRequest) -> AgentSession:
@@ -246,15 +275,7 @@ async def _session_row(db: AsyncSession, request: SessionRequest) -> AgentSessio
             db.add(row)
             return row
 
-    # Внешний ключ на ``chat_users``: поток сообщений строк там не
-    # создаёт, поэтому участника заводим сами.
     user = await ChatUserRepository(db).get_or_create(request.user_id)
-    # Своим flush, до вставки сессии. Порядок вставок SQLAlchemy выводит из
-    # связей между моделями, а связи здесь нет — только колонка с внешним
-    # ключом, — и обе строки уходили одним flush в произвольном порядке.
-    # На SQLite это проходило (внешние ключи там по умолчанию не
-    # проверяются), а PostgreSQL отвечал ForeignKeyViolation: первый же
-    # вопрос от незнакомого участника срывался.
     await db.flush()
 
     row = await sessions.create(
@@ -265,25 +286,20 @@ async def _session_row(db: AsyncSession, request: SessionRequest) -> AgentSessio
         }
     )
     await db.flush()
-    await emit(
-        db,
-        ai_events.SESSION_STARTED,
-        actor=Actor.from_user(user),
-        chat_id=request.chat_id,
-        entity=(ai_events.ENTITY_AGENT_SESSION, str(row.id)),
-        payload={"question": request.question[:200]},
-    )
+    if not request.proactive:
+        await emit(
+            db,
+            ai_events.SESSION_STARTED,
+            actor=Actor.from_user(user),
+            chat_id=request.chat_id,
+            entity=(ai_events.ENTITY_AGENT_SESSION, str(row.id)),
+            payload={"question": request.question[:200]},
+        )
     return row
 
 
 async def _actor(db: AsyncSession, user_id: str) -> AgentActor:
-    """Актор с уже вычисленными правами.
-
-    Права считаются один раз и здесь, по той же семантике, что у
-    ``AdminRequiredMixin``: владелец бота, ``is_superuser`` или роль
-    ``admin``. Инструменту остаётся прочитать флаг — модель на него
-    повлиять не может.
-    """
+    """Актор с уже вычисленными правами."""
     from vkt_bot.config import get_settings
 
     user = await ChatUserRepository(db).get_or_create(user_id)
@@ -311,12 +327,7 @@ async def _has_admin_role(db: AsyncSession, user_id: str) -> bool:
 
 
 def _restore(rows: list[AgentMessage]) -> list[ModelMessage]:
-    """Собрать историю диалога для модели.
-
-    Одного текста мало: в нём нет ни вызовов инструментов, ни их
-    результатов, и на следующем шаге модель не помнила бы, что уже
-    выяснила. Поэтому храним сообщение целиком.
-    """
+    """Собрать историю диалога для модели."""
     restored: list[ModelMessage] = []
     for row in rows:
         if not row.raw:
@@ -346,32 +357,29 @@ def _stored(session_id: uuid.UUID, message: ModelMessage) -> AgentMessage:
     )
 
 
-async def _say(bot: VKTeams, request: SessionRequest, text: str) -> str | None:
-    """Ответить в чат. Возвращает id сообщения — он же якорь обсуждения."""
-    response = await bot.send_text(chat_id=request.chat_id, text=text)
-    return response.msgId if response else None
+async def _say(bot: VKTeams, chat_id: str, text: str) -> str | None:
+    """Ответить в чат или обсуждение с HTML-форматированием (и фолбэком на plain text)."""
+    formatted = markdown_to_html(text)
+    response = await bot.send_text(chat_id=chat_id, text=formatted, parse_mode="HTML")
+    if response is not None and response.ok:
+        return response.msgId
+    fallback = await bot.send_text(chat_id=chat_id, text=text)
+    return fallback.msgId if fallback else None
 
 
-async def _open_thread(
-    bot: VKTeams,
-    request: SessionRequest,
+async def _remember_anchor(
     session_id: uuid.UUID,
-    anchor_msg_id: str,
+    *,
+    thread_id: str | None = None,
+    anchor_msg_id: str | None = None,
 ) -> None:
-    """Завести обсуждение на ответе — там продолжится разговор.
-
-    ``threads/add`` работает как get-or-create, но не только читает: у
-    сообщения без обсуждения он его создаст. Поэтому вызывается он строго
-    на нашем сообщении-якоре и ни на каком другом.
-    """
-    thread_id = await get_or_create_thread(bot, request.chat_id, anchor_msg_id)
+    """Сохранить якорь и тред диалога в ``agent_sessions``."""
     async with async_session() as db:
         row = await AgentSessionRepository(db).get_or_none(session_id)
         if row is None:
             return
-        # Якорь запоминаем в любом случае: по нему тред можно завести и
-        # позже, а ``threads/add`` на том же сообщении вернёт тот же id.
-        row.anchor_msg_id = anchor_msg_id
+        if anchor_msg_id is not None and row.anchor_msg_id is None:
+            row.anchor_msg_id = anchor_msg_id
         if thread_id is not None:
             row.thread_id = thread_id
         db.add(row)
@@ -379,24 +387,6 @@ async def _open_thread(
 
 
 def day_start() -> datetime.datetime:
-    """Начало текущих суток UTC — граница суточного бюджета."""
+    """Начало текущих суток UTC."""
     now = datetime.datetime.now(datetime.UTC)
     return now.replace(hour=0, minute=0, second=0, microsecond=0)
-
-
-async def over_budget(db: AsyncSession, user_id: str) -> bool:
-    """Исчерпан ли суточный бюджет токенов у этого участника.
-
-    Считается по обоим направлениям сразу: платят и за вход, и за выход.
-
-    Спрашивают дважды — в хендлере, чтобы не ставить заведомо отказную
-    задачу, и здесь, перед вызовом модели. Между постановкой и запуском
-    проходит время, и за него очередь успевает списать токены соседних
-    сессий: без второй проверки на разборе накопившейся очереди лимит
-    перешагивался бы на столько задач, сколько успели поставить.
-    """
-    budget = get_ai_settings().daily_token_budget
-    if budget <= 0:
-        return False
-    spent = await AgentSessionRepository(db).tokens_since(user_id, day_start())
-    return spent >= budget
