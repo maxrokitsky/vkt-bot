@@ -23,16 +23,16 @@ migrate:
 	uv run alembic upgrade head
 
 bot:
-	uv run bot
+	uv run bot --reload
 
 server:
 	uv run server
 
 worker:
-	uv run taskiq worker vkt_bot.worker.app:broker --reload
+	uv run watchfiles --filter python --target-type command "taskiq worker vkt_bot.worker.app:broker" src packages plugins
 
 scheduler:
-	uv run taskiq scheduler vkt_bot.worker.app:scheduler
+	uv run watchfiles --filter python --target-type command "taskiq scheduler vkt_bot.worker.app:scheduler" src packages plugins
 
 export_schema:
 	uv run export_schema
