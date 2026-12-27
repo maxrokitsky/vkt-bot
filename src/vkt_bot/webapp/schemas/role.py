@@ -35,6 +35,7 @@ class RoleMemberResponse(BaseModel):
 
 
 class RoleWithMembersResponse(RoleResponse):
+    can_manage_managers: bool
     members: list[RoleMemberResponse]
     managers: list[RoleMemberResponse]
 

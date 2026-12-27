@@ -34,6 +34,7 @@ from vkt_bot.core.repositories.role import (
 )
 from vkt_bot.core.roles import (
     can_manage_role,
+    is_global_admin,
     is_role_manager,
     is_system_role,
     is_unassignable_role,
@@ -340,39 +341,46 @@ class AddRoleManagerHandler(CommandHandler):
     """/addrolemanager."""
 
     commands: ClassVar[list[str]] = ["addrolemanager"]
-    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
-        args = event.payload.text.split(" ")[1:]
-        if len(args) < 2:
-            await bot.send_text(
-                event.payload.chat.chatId,
-                f"{mention(event.payload.sender.userId)}, укажите id пользователя и название роли.",
-            )
-            return
-        user_id, role_name = args[0], args[1]
-
+        sender_id = event.payload.sender.userId
         async with async_session() as session:
+            if not await is_global_admin(session, sender_id):
+                await bot.send_text(
+                    chat_id=event.payload.chat.chatId,
+                    text=f"{mention(sender_id)} У вас нет доступа к этой команде",
+                )
+                return
+
+            args = event.payload.text.split(" ")[1:]
+            if len(args) < 2:
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(sender_id)}, укажите id пользователя и название роли.",
+                )
+                return
+            user_id, role_name = args[0], args[1]
+
             try:
                 role = await RoleRepository(session).get_by_name(role_name)
             except NotFoundError:
                 await bot.send_text(
                     event.payload.chat.chatId,
-                    f"{mention(event.payload.sender.userId)}, роль {role_name} не существует.",
+                    f"{mention(sender_id)}, роль {role_name} не существует.",
                 )
                 return
 
             if is_system_role(role):
                 await bot.send_text(
                     event.payload.chat.chatId,
-                    f"{mention(event.payload.sender.userId)}, для системной роли {role.name} нельзя назначить менеджера.",
+                    f"{mention(sender_id)}, для системной роли {role.name} нельзя назначить менеджера.",
                 )
                 return
 
             if await is_role_manager(session, user_id, role.id):
                 await bot.send_text(
                     event.payload.chat.chatId,
-                    f"{mention(event.payload.sender.userId)}, пользователь {user_id} уже управляет ролью {role.name}.",
+                    f"{mention(sender_id)}, пользователь {user_id} уже управляет ролью {role.name}.",
                 )
                 return
 
@@ -400,7 +408,7 @@ class AddRoleManagerHandler(CommandHandler):
 
         await bot.send_text(
             event.payload.chat.chatId,
-            f"{mention(event.payload.sender.userId)}, пользователь {user_id} назначен менеджером роли {role.name}.",
+            f"{mention(sender_id)}, пользователь {user_id} назначен менеджером роли {role.name}.",
         )
         await bot.send_text(
             chat_id=user_id,
@@ -413,25 +421,32 @@ class RemoveRoleManagerHandler(CommandHandler):
     """/removerolemanager."""
 
     commands: ClassVar[list[str]] = ["removerolemanager"]
-    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
-        args = event.payload.text.split(" ")[1:]
-        if len(args) < 2:
-            await bot.send_text(
-                event.payload.chat.chatId,
-                f"{mention(event.payload.sender.userId)}, укажите id пользователя и название роли.",
-            )
-            return
-        user_id, role_name = args[0], args[1]
-
+        sender_id = event.payload.sender.userId
         async with async_session() as session:
+            if not await is_global_admin(session, sender_id):
+                await bot.send_text(
+                    chat_id=event.payload.chat.chatId,
+                    text=f"{mention(sender_id)} У вас нет доступа к этой команде",
+                )
+                return
+
+            args = event.payload.text.split(" ")[1:]
+            if len(args) < 2:
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(sender_id)}, укажите id пользователя и название роли.",
+                )
+                return
+            user_id, role_name = args[0], args[1]
+
             try:
                 role = await RoleRepository(session).get_by_name(role_name)
             except NotFoundError:
                 await bot.send_text(
                     event.payload.chat.chatId,
-                    f"{mention(event.payload.sender.userId)}, роль {role_name} не существует.",
+                    f"{mention(sender_id)}, роль {role_name} не существует.",
                 )
                 return
 
@@ -444,7 +459,7 @@ class RemoveRoleManagerHandler(CommandHandler):
             if not manager:
                 await bot.send_text(
                     event.payload.chat.chatId,
-                    f"{mention(event.payload.sender.userId)}, пользователь {user_id} не управляет ролью {role.name}.",
+                    f"{mention(sender_id)}, пользователь {user_id} не управляет ролью {role.name}.",
                 )
                 return
 
@@ -469,7 +484,7 @@ class RemoveRoleManagerHandler(CommandHandler):
 
         await bot.send_text(
             event.payload.chat.chatId,
-            f"{mention(event.payload.sender.userId)}, пользователь {user_id} снят с управления ролью {role.name}.",
+            f"{mention(sender_id)}, пользователь {user_id} снят с управления ролью {role.name}.",
         )
 
 

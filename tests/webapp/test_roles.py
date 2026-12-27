@@ -366,6 +366,7 @@ class TestGetRole:
             "member_count": 1,
             "manager_count": 0,
             "can_manage": False,
+            "can_manage_managers": False,
             "is_system": False,
             "members": [
                 {
@@ -726,3 +727,33 @@ class TestRoleManagersApi:
                 headers=auth_headers(superuser.id),
             )
         ).status_code == 400
+
+    async def test_bot_admin_role_holder_can_manage_managers(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        bot_admin: ChatUser,
+        user: ChatUser,
+    ) -> None:
+        duty = await create_role(session, "duty")
+
+        detail = (
+            await client.get(
+                f"/api/roles/{duty.id}", headers=auth_headers(bot_admin.id)
+            )
+        ).json()
+        assert detail["can_manage"] is True
+        assert detail["can_manage_managers"] is True
+
+        add_resp = await client.post(
+            f"/api/roles/{duty.id}/managers",
+            json={"user_id": user.id},
+            headers=auth_headers(bot_admin.id),
+        )
+        assert add_resp.status_code == 201
+
+        del_resp = await client.delete(
+            f"/api/roles/{duty.id}/managers/{user.id}",
+            headers=auth_headers(bot_admin.id),
+        )
+        assert del_resp.status_code == 204

@@ -442,7 +442,7 @@ export const removeRoleMemberApiRolesRoleIdMembersUserIdDelete = <
 /**
  * Add Role Manager
  *
- * Add manager to role. Admin only.
+ * Add manager to role. Global admin only.
  */
 export const addRoleManagerApiRolesRoleIdManagersPost = <ThrowOnError extends boolean = false>(
   options: Options<AddRoleManagerApiRolesRoleIdManagersPostData, ThrowOnError>,
@@ -464,7 +464,7 @@ export const addRoleManagerApiRolesRoleIdManagersPost = <ThrowOnError extends bo
 /**
  * Remove Role Manager
  *
- * Remove manager from role. Admin only.
+ * Remove manager from role. Global admin only.
  */
 export const removeRoleManagerApiRolesRoleIdManagersUserIdDelete = <
   ThrowOnError extends boolean = false,

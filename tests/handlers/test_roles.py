@@ -516,6 +516,50 @@ class TestRoleManagersCommands:
         assert await table_count(session, RoleAssignment) == 0
         assert "отозвана" in fake_bot.texts[0]
 
+    async def test_superuser_without_admin_role_can_manage_managers(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        await create_role(session, "duty")
+        admin = await create_chat_user(session, "super@example.com", is_superuser=True)
+
+        await AddRoleManagerHandler.handle(
+            make_event(
+                "new_message",
+                text="/addrolemanager lead@example.com duty",
+                **{"from": {"userId": admin.id}},
+            ),
+            dispatcher,
+        )
+        assert await table_count(session, RoleManager) == 1
+
+        await RemoveRoleManagerHandler.handle(
+            make_event(
+                "new_message",
+                text="/removerolemanager lead@example.com duty",
+                **{"from": {"userId": admin.id}},
+            ),
+            dispatcher,
+        )
+        assert await table_count(session, RoleManager) == 0
+
+    async def test_plain_user_cannot_add_manager(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        await create_role(session, "duty")
+
+        await AddRoleManagerHandler.handle(
+            make_event("new_message", text="/addrolemanager lead@example.com duty"),
+            dispatcher,
+        )
+        assert "нет доступа" in fake_bot.texts[-1]
+        assert await table_count(session, RoleManager) == 0
+
 
 class TestRevokeRole:
     """``/revokerole``."""

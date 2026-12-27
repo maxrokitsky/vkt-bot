@@ -838,7 +838,7 @@ export const removeRoleMemberApiRolesRoleIdMembersUserIdDeleteMutation = (
 /**
  * Add Role Manager
  *
- * Add manager to role. Admin only.
+ * Add manager to role. Global admin only.
  */
 export const addRoleManagerApiRolesRoleIdManagersPostMutation = (
   options?: Partial<Options<AddRoleManagerApiRolesRoleIdManagersPostData>>,
@@ -867,7 +867,7 @@ export const addRoleManagerApiRolesRoleIdManagersPostMutation = (
 /**
  * Remove Role Manager
  *
- * Remove manager from role. Admin only.
+ * Remove manager from role. Global admin only.
  */
 export const removeRoleManagerApiRolesRoleIdManagersUserIdDeleteMutation = (
   options?: Partial<Options<RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData>>,

@@ -87,13 +87,15 @@ const { data: role, isPending } = useQuery(
 )
 
 const canManage = computed(() => role.value?.can_manage ?? false)
+const canManageManagers = computed(() => role.value?.can_manage_managers ?? false)
 
 const { data: candidates, isFetching: candidatesFetching } = useQuery(
   computed(() => ({
     ...listChatUsersApiChatUsersGetOptions({
       query: { page: 1, size: 20, search: search.value || undefined },
     }),
-    enabled: (addOpen.value && canManage.value) || (addManagerOpen.value && isAdmin.value),
+    enabled:
+      (addOpen.value && canManage.value) || (addManagerOpen.value && canManageManagers.value),
   })),
 )
 
@@ -299,7 +301,7 @@ const deleteRole = useMutation({
         title="Менеджеры"
         description="Могут назначать и снимать эту роль без прав администратора"
       >
-        <template v-if="isAdmin" #actions>
+        <template v-if="canManageManagers" #actions>
           <Popover v-model:open="addManagerOpen">
             <PopoverTrigger as-child>
               <Button variant="outline" size="sm">
@@ -370,7 +372,7 @@ const deleteRole = useMutation({
                 Бот
               </Badge>
               <Button
-                v-if="isAdmin"
+                v-if="canManageManagers"
                 variant="ghost"
                 size="icon"
                 class="size-8 text-muted-foreground"
@@ -389,7 +391,7 @@ const deleteRole = useMutation({
           title="Менеджеров нет"
           description="Пока управлять этой ролью могут только администраторы."
         >
-          <Button v-if="isAdmin" @click="addManagerOpen = true">
+          <Button v-if="canManageManagers" @click="addManagerOpen = true">
             <Plus class="size-4" />
             Назначить менеджера
           </Button>

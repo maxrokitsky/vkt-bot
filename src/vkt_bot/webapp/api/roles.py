@@ -197,6 +197,7 @@ async def get_role(
     ]
     managers.sort(key=lambda manager: manager.display_name.lower())
 
+    admin = await is_global_admin(session, current_user.id, user=current_user)
     can_manage = await can_manage_role(
         session, current_user.id, role, user=current_user
     )
@@ -207,6 +208,7 @@ async def get_role(
         member_count=len(members),
         manager_count=len(managers),
         can_manage=can_manage,
+        can_manage_managers=admin and not is_system_role(role),
         is_system=is_system_role(role),
         members=members,
         managers=managers,
@@ -497,9 +499,15 @@ async def add_role_manager(
     role_id: UUID,
     data: AddRoleMemberRequest,
     session: SessionDep,
-    current_admin: CurrentAdminUser,
+    current_user: CurrentUser,
 ) -> RoleMemberResponse:
-    """Add manager to role. Admin only."""
+    """Add manager to role. Global admin only."""
+    if not await is_global_admin(session, current_user.id, user=current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions. Admin access required.",
+        )
+
     role_repo = RoleRepository(session)
     user_repo = ChatUserRepository(session)
     manager_repo = RoleManagerRepository(session)
@@ -544,7 +552,7 @@ async def add_role_manager(
     await emit(
         session,
         EventType.ROLE_MANAGER_ADDED,
-        actor=Actor.from_user(current_admin),
+        actor=Actor.from_user(current_user),
         entity=(EntityType.ROLE_MANAGER, str(manager.id)),
         payload={
             "role": role.name,
@@ -569,9 +577,15 @@ async def remove_role_manager(
     role_id: UUID,
     user_id: str,
     session: SessionDep,
-    current_admin: CurrentAdminUser,
+    current_user: CurrentUser,
 ) -> None:
-    """Remove manager from role. Admin only."""
+    """Remove manager from role. Global admin only."""
+    if not await is_global_admin(session, current_user.id, user=current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Not enough permissions. Admin access required.",
+        )
+
     stmt = (
         sa.select(RoleManager)
         .where(
@@ -597,7 +611,7 @@ async def remove_role_manager(
     await emit(
         session,
         EventType.ROLE_MANAGER_REMOVED,
-        actor=Actor.from_user(current_admin),
+        actor=Actor.from_user(current_user),
         entity=(EntityType.ROLE_MANAGER, str(manager_id)),
         payload={
             "role": role_name,

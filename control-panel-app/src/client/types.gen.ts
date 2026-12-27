@@ -1116,6 +1116,10 @@ export type RoleWithMembersResponse = {
    */
   is_system: boolean
   /**
+   * Can Manage Managers
+   */
+  can_manage_managers: boolean
+  /**
    * Members
    */
   members: Array<RoleMemberResponse>

@@ -11,6 +11,7 @@ import {
   listEventsApiEventsGetOptions,
   listEventTypesApiEventsTypesGetOptions,
   listRolesApiRolesGetOptions,
+  listRolesApiRolesGetQueryKey,
   removeRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteMutation,
   updateChatUserApiChatUsersUserIdPatchMutation,
 } from '@/client/@tanstack/vue-query.gen'
@@ -110,6 +111,7 @@ function invalidateUser() {
   queryClient.invalidateQueries({
     queryKey: getChatUserApiChatUsersUserIdGetQueryKey({ path: { user_id: userId.value } }),
   })
+  queryClient.invalidateQueries({ queryKey: listRolesApiRolesGetQueryKey() })
 }
 
 const assignRole = useMutation({
