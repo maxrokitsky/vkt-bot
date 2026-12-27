@@ -389,8 +389,10 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
 
 ### ИИ-агент (`packages/vkt-agent`, `plugins/vkt_ai`)
 
-`/ai вопрос` — агент отвечает текстом или ходит инструментами. Подробный разбор
-и проектные решения — в [AGENT.md](AGENT.md).
+Агент работает без команды `/ai` — по упоминанию `@бот`, ответу на сообщение
+бота, продолжению в обсуждении, в личке (если включено) и в **проактивном
+режиме** (opt-in по чатам). Подробный разбор и проектные решения — в
+[AGENT.md](AGENT.md).
 
 - **Слоёв два.** `pydantic-ai` отвечает за диалект вызова инструментов у
   провайдера; `vkt-agent` — за то, чего у библиотеки нет: права актора,
@@ -419,13 +421,46 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   `is_superuser` или роль `admin`). Отказ возвращается **результатом**
   инструмента, а не исключением: `ModelRetry` съедал бы попытки и на
   упрямой модели ронял сессию.
-- **Бюджет токенов спрашивается дважды** — в хендлере, чтобы не ставить
-  заведомо отказную задачу, и в воркере перед вызовом модели. Списание
-  идёт после ответа модели, поэтому между постановкой и запуском очередь
-  успевает выбрать лимит соседними сессиями: без второй проверки на
-  разборе накопившейся очереди он перешагивался бы на столько задач,
-  сколько успели поставить. Гонка этим не закрыта полностью — для этого
-  нужен атомарный резерв квоты, — но окно сузилось до одной сессии.
+- **Активные (мутирующие) инструменты** (`vkt_ai/tools/actions.py`):
+  `assign_role`, `revoke_role` (проверяют `can_manage_role` — админ или
+  менеджер роли; `botowner` защищён), `create_role` (`admin_only=True`),
+  `remember_fact` (пишет в динамическую память текущего/родительского чата,
+  не трогая `static_context`), `send_chat_message` (`admin_only=True`).
+  Политика собрана с `Policy(auto_approve_mutations=True)` — права проверяются
+  жёстко в коде, а решение «выполнить сразу или переспросить» принимает агент
+  по правилам системного промпта. Суточного бюджета токенов нет (учёт расхода
+  остался в статистике).
+- **Память и контекст** (`vkt_ai/memory.py`, `vkt_ai/context.py`, таблица
+  `agent_memories`):
+  - **глобальная память** (`scope="global"`): общие неконфиденциальные факты
+    (автопополнение можно выключить флагом `global_memory_auto_update`, админ
+    правит в панели);
+  - **динамическая память чата** (`scope="chat"`, колонка `content`): фоново
+    обновляется задачей `vkt_ai.update_memory` каждые `memory_update_interval`
+    сообщений (по умолчанию 5) через `memory_model` (фолбэк: `triage_model` →
+    `model`);
+  - **статический контекст чата** (колонка `static_context`): задаётся админом
+    и никогда не перезаписывается ботом (и сохраняется при очистке динамической
+    памяти);
+  - **обсуждения (треды)** собственной памяти не ведут: при работе в треде
+    читается весь тред целиком (до `thread_context_messages` /
+    `thread_context_chars`), корневое сообщение из родительского чата и память
+    родительского чата через таблицу `threads`.
+- **Проактивный режим** (`vkt_ai/proactive.py`, задача
+  `vkt_ai.evaluate_proactive`): включается по чатам (`ai_proactive:<chat_id>`
+  в `bot_settings`, по умолчанию выключен; для треда берётся настройка
+  родительского чата). Короткие реплики («да», «ок», «давай») не отбрасываются;
+  серия сообщений склеивается дебаунсом в Redis (`proactive_debounce_seconds`),
+  после ответа действует пауза (`proactive_cooldown_seconds`). Дешёвая
+  `triage_model` без инструментов возвращает structured output
+  `TriageDecision`, и при `confidence >= proactive_confidence_threshold`
+  запускает полноценного агента.
+- **Ответы строго в обсуждении и HTML-форматирование** (`vkt_ai/session.py`,
+  `vkt_ai/formatting.py`): для сообщения из группового чата сначала вызывается
+  `ensure_thread_for_message` на сообщении пользователя — если обсуждения
+  включены, ответ уходит сразу в `thread_id`, не засоряя основной чат.
+  Markdown ответа модели конвертируется в HTML (`parse_mode="HTML"`) с
+  автоматическим фолбэком на обычный текст при отказе API.
 - **`chat_messages` — единственный инструмент с риском утечки.** Агент
   доступен всем участникам, поэтому чат проверяется по `chat_memberships`;
   в обсуждении проверять нечем (состав треда у API не спросить,
@@ -477,13 +512,23 @@ TEST_DB_URL=postgresql+psycopg://postgres@localhost:16432/vkt_bot_test uv run py
   реплику — вопрос без предмета. **Цитата — недоверенный ввод**, поэтому
   идёт в той же ограде, что автоконтекст, и так же вырезается из панели.
   Пересылка обращением не считается.
-- Настройки — свой `BaseSettings` с префиксом `AI_` в плагине; выключатель
-  на ходу — `ai_enabled` в `bot_settings`. **В тестах они фиксируются в
-  `TEST_ENV`**: у `AiSettings` свой `env_file=".env"`, и без этого тесты
-  читали бы боевой ключ с машины разработчика.
-- Панель: `/api/ai/status`, `/api/ai/sessions`, `/api/ai/usage` — страница
-  «ИИ-агент». `status` нужен, чтобы отличить «агента выключили» от «никто
-  не спрашивал»: и там, и там пустой список.
+- **Настройки агента живут в веб-панели** (`bot_settings`: `ai_enabled`,
+  `ai_cfg:*`, `ai_proactive:*`) поверх значений по умолчанию из `.env`
+  (`AiSettings` с префиксом `AI_`). `AgentRunner` кэшируется по кортежу
+  параметров подключения, промпта, разрешённых инструментов и `model_settings`
+  — правки из панели применяются на лету без перезапуска. **В тестах `.env`
+  перекрывается в `TEST_ENV`**, чтобы тесты не читали боевой ключ разработчика.
+- Панель («ИИ-агент»):
+  - `/api/ai/status`, `/api/ai/sessions`, `/api/ai/usage` — диалоги и расход;
+  - `/api/ai/settings` (`GET`/`PUT`), `/api/ai/settings/test` (`POST`),
+    `/api/ai/models` (`GET`) — все настройки агента (API-ключ наружу не
+    отдаётся), пинг подключения и диалог выбора моделей со шлюза;
+  - `/api/ai/memories` (`GET`), `/api/ai/memories/global` (`PUT`),
+    `/api/ai/memories/chats/{chat_id}` (`PUT`/`DELETE`), `/api/ai/proactive`
+    (`GET`), `/api/ai/proactive/chats/{chat_id}` (`PUT`) — память, статический
+    контекст и проактивность (только личные чаты и группы, без тредов);
+  - `/api/ai/tools` (`GET`), `/api/ai/tools/{tool_name}` (`PUT`) — отдельная
+    вкладка с поштучным включением/выключением каждого инструмента.
 
 ### Части сообщения (`parts`)
 
@@ -713,14 +758,21 @@ stage и prod обычно делят один инстанс Redis, а пере
 нет»: `os.environ` перебивает `.env` только заданной переменной, и без
 этого тесты читали бы боевой адрес с машины разработчика.
 
-Агент читает свои настройки сам, с префиксом `AI_` (все необязательные,
-по умолчанию выключен): `AI_ENABLED`, `AI_BASE_URL`
-(`https://openrouter.ai/api/v1`), `AI_API_KEY`, `AI_MODEL`,
+Агент читает начальные значения по умолчанию с префиксом `AI_` (все
+необязательные, по умолчанию выключен), а все рабочие правки хранятся в
+`bot_settings` и редактируются из веб-панели без перезапуска: `AI_ENABLED`,
+`AI_BASE_URL` (`https://openrouter.ai/api/v1`), `AI_API_KEY`, `AI_MODEL`,
+`AI_TRIAGE_MODEL`, `AI_MEMORY_MODEL`, `AI_CUSTOM_SYSTEM_PROMPT`,
+`AI_PROACTIVE_INSTRUCTIONS`, `AI_MAX_OUTPUT_TOKENS` (0), `AI_TEMPERATURE`,
 `AI_MAX_STEPS` (8), `AI_TIMEOUT_SECONDS` (120), `AI_MAX_CONCURRENT` (3),
-`AI_DAILY_TOKEN_BUDGET` (200000), `AI_REPLY_ON_MENTION` (true),
-`AI_REPLY_ON_REPLY` (true), `AI_REPLY_IN_PRIVATE` (false),
-`AI_CONTEXT_MESSAGES` (20), `AI_CONTEXT_CHARS` (8000),
-`AI_RETENTION_DAYS` (30).
+`AI_REPLY_ON_MENTION` (true), `AI_REPLY_ON_REPLY` (true),
+`AI_REPLY_IN_PRIVATE` (false), `AI_CONTEXT_MESSAGES` (20),
+`AI_CONTEXT_CHARS` (8000), `AI_THREAD_CONTEXT_MESSAGES` (80),
+`AI_THREAD_CONTEXT_CHARS` (16000), `AI_PROACTIVE_DEBOUNCE_SECONDS` (15),
+`AI_PROACTIVE_COOLDOWN_SECONDS` (180), `AI_PROACTIVE_CONFIDENCE_THRESHOLD`
+(0.75), `AI_MEMORY_ENABLED` (true), `AI_GLOBAL_MEMORY_AUTO_UPDATE` (true),
+`AI_MEMORY_UPDATE_INTERVAL` (5), `AI_MEMORY_MAX_CHARS` (2500),
+`AI_DISABLED_TOOLS`, `AI_RETENTION_DAYS` (30).
 
 ### Логи
 
