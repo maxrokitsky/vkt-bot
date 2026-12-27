@@ -1,8 +1,7 @@
 import asyncio
-import contextlib
 import inspect
 import time
-from collections.abc import AsyncGenerator, Callable, Coroutine, Generator
+from collections.abc import AsyncGenerator, Callable
 from typing import Any, ClassVar
 
 import aiohttp
@@ -10,7 +9,12 @@ import structlog
 
 from .handlers import HandlerBase
 from .log_context import event_context
-from .middleware import Middleware
+from .middleware import (
+    Middleware,
+    MiddlewareContext,
+    _handler_middlewares_active,
+    run_middleware_chain,
+)
 
 from vkteams_client.client import VKTeams
 from vkteams_client.types import (
@@ -27,7 +31,8 @@ class Dispatcher:
     info: GetSelfResponse | None = None
     base_url: str = "https://myteam.mail.ru/bot/v1"
     handlers: list[HandlerBase]
-    middlewares: list[Middleware]
+    event_middlewares: list[Middleware]
+    handler_middlewares: list[Middleware]
 
     bot: VKTeams
     last_event_id: int = 0
@@ -42,7 +47,8 @@ class Dispatcher:
         self.message_handlers = []
         self.tasks = []
         self.lyfecycle_hooks = []
-        self.middlewares = []
+        self.event_middlewares = []
+        self.handler_middlewares = []
 
     async def run(self) -> None:
         """Запускает бота."""
@@ -100,37 +106,61 @@ class Dispatcher:
         """Вызывает хэндлеры для события.
 
         Контекст логирования привязывается здесь, а не отдельным middleware:
-        порядок middleware определяется порядком импортов, и первая же
-        строка лога рискует остаться без контекста. Привязка обязана быть
-        до ``create_task`` — задача получает **копию** контекста в момент
-        создания, поэтому поля, привязанные позже, до хэндлеров не дойдут.
+        первая же строка лога обязана иметь ``trace_id`` и поля события, а
+        привязка обязана быть до ``create_task`` — задача получает **копию**
+        контекста в момент создания.
         """
         with structlog.contextvars.bound_contextvars(**event_context(event)):
             main_logger.debug("event.received")
-            async with (
-                self.apply_middlewares(event, [mw.on_event for mw in self.middlewares]),
-                asyncio.TaskGroup() as tg,
-            ):
-                for handler in (
-                    h for h in self.handlers if h.check(event=event, dispatcher=self)
-                ):
-                    tg.create_task(self.run_handler(handler, event))
+            ctx = MiddlewareContext(dispatcher=self, bot=self.bot)
 
-    async def run_handler(self, handler: HandlerBase, event: Event) -> None:
+            async def _dispatch() -> None:
+                async with asyncio.TaskGroup() as tg:
+                    for handler in (
+                        h
+                        for h in self.handlers
+                        if h.check(event=event, dispatcher=self)
+                    ):
+                        tg.create_task(self.run_handler(handler, event, ctx))
+
+            try:
+                await run_middleware_chain(
+                    self.event_middlewares, _dispatch, event, ctx
+                )
+            except Exception:
+                main_logger.exception("middleware.failed")
+
+    async def run_handler(
+        self,
+        handler: HandlerBase,
+        event: Event,
+        ctx: MiddlewareContext | None = None,
+    ) -> None:
         # Своя задача — своя копия контекста, поэтому имя хэндлера здесь
         # не перетирается соседними хэндлерами того же события.
         with structlog.contextvars.bound_contextvars(handler=type(handler).__name__):
             started = time.perf_counter()
-            try:
-                async with self.apply_middlewares(
-                    event, [mw.on_callback for mw in self.middlewares]
-                ):
+            handler_ctx = (
+                ctx.for_handler(handler)
+                if ctx is not None
+                else MiddlewareContext(dispatcher=self, bot=self.bot, handler=handler)
+            )
+            chain = (*self.handler_middlewares, *handler.middlewares)
+
+            async def _invoke() -> None:
+                token = _handler_middlewares_active.set(True)
+                try:
                     if inspect.iscoroutinefunction(handler.handle):
                         await handler.handle(event, self)
                     else:
                         await asyncio.to_thread(
                             self.wrap_handler(handler.handle, event, self)
                         )
+                finally:
+                    _handler_middlewares_active.reset(token)
+
+            try:
+                await run_middleware_chain(chain, _invoke, event, handler_ctx)
             except Exception:
                 main_logger.exception("handler.failed")
             else:
@@ -138,43 +168,6 @@ class Dispatcher:
                     "handler.finished",
                     duration_ms=round((time.perf_counter() - started) * 1000, 1),
                 )
-
-    @contextlib.asynccontextmanager
-    async def apply_middlewares(
-        self,
-        event: Event,
-        middlewares: list[
-            Callable[
-                [Event],
-                AsyncGenerator[None, Any]
-                | Generator[None, Any, None]
-                | Coroutine[Any, Any, Any]
-                | None,
-            ],
-        ],
-    ) -> AsyncGenerator[None, Any]:
-        post_triggers: list[Any] = []
-        for middleware in middlewares:
-            if inspect.isasyncgenfunction(middleware):
-                asyncgenerator = middleware(event)
-                await anext(asyncgenerator)
-                post_triggers.append(asyncgenerator)
-            elif inspect.iscoroutinefunction(middleware):
-                await middleware(event)
-            elif inspect.isgeneratorfunction(middleware):
-                generator = middleware(event)
-                next(generator)
-                post_triggers.append(generator)
-            else:
-                middleware(event)
-        yield
-        for trigger in reversed(post_triggers):
-            if inspect.isgenerator(trigger):
-                with contextlib.suppress(StopIteration):
-                    next(trigger)
-            if inspect.isasyncgen(trigger):
-                with contextlib.suppress(StopAsyncIteration):
-                    await anext(trigger)
 
     def wrap_handler(
         self, func: Callable[..., Any], *args: Any, **kwargs: Any
@@ -196,9 +189,14 @@ class Dispatcher:
         self.handlers.append(handler)
         return handler
 
-    def register_middleware(self, middleware: type[Middleware]) -> type[Middleware]:
-        """Register middleware."""
-        self.middlewares.append(middleware())
+    def add_event_middleware(self, middleware: Middleware) -> Middleware:
+        """Добавить outer-middleware уровня события (до проверки фильтров)."""
+        self.event_middlewares.append(middleware)
+        return middleware
+
+    def add_handler_middleware(self, middleware: Middleware) -> Middleware:
+        """Добавить inner-middleware уровня хендлера (после проверки фильтров)."""
+        self.handler_middlewares.append(middleware)
         return middleware
 
     # def lyfecycle(self, func: AsyncGenerator[Any]) -> AsyncGenerator[Any]:

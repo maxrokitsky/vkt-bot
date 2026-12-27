@@ -17,7 +17,7 @@ from vkt_dispatcher.handlers import (
 )
 
 from vkt_bot.app import dispatcher
-from vkt_bot.core.handlers.mixins import AdminRequiredMixin
+from vkt_bot.core.middlewares import admin_required
 from vkt_bot.core.messages import history_enabled, set_chat_history
 from vkt_bot.core.repositories.message import MessageRepository
 from vkt_bot.db.session import async_session
@@ -68,10 +68,11 @@ class MessageDeletedHandler(DeletedMessageHandler):
 
 
 @dispatcher.register_handler
-class HistoryHandler(AdminRequiredMixin, CommandHandler):
+class HistoryHandler(CommandHandler):
     """/history — запись истории сообщений в текущем чате."""
 
     commands: ClassVar[list[str]] = ["history"]
+    middlewares = (admin_required,)
     description = "/history [off] - Включить или выключить историю сообщений чата"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:

@@ -36,7 +36,7 @@ from vkt_bot.core.models.event import EntityType, EventSource
 from vkt_bot.core.models.thread import Thread
 from vkt_bot.core.repositories.thread import ThreadRepository
 from vkt_bot.core.handlers.callback import CallbackData, DeleteRoleCallbackData
-from vkt_bot.core.handlers.mixins import AdminRequiredMixin
+from vkt_bot.core.middlewares import admin_required
 from vkt_bot.core.threads import (
     build_message_url,
     build_thread_message_url,
@@ -51,10 +51,11 @@ MENTION_QUOTE_LIMIT = 150
 
 
 @dispatcher.register_handler
-class CreateRoleHandler(AdminRequiredMixin, CommandHandler):
+class CreateRoleHandler(CommandHandler):
     """/createrole."""
 
     commands: ClassVar[list[str]] = ["createrole"]
+    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
         args = event.payload.text.split(" ")[1:]
@@ -92,10 +93,11 @@ class CreateRoleHandler(AdminRequiredMixin, CommandHandler):
 
 
 @dispatcher.register_handler
-class DeleteRoleHandler(AdminRequiredMixin, CommandHandler):
+class DeleteRoleHandler(CommandHandler):
     """/deleterole."""
 
     commands: ClassVar[list[str]] = ["deleterole"]
+    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
         args = event.payload.text.split(" ")[1:]
@@ -166,10 +168,11 @@ class DeleteRoleHandler(AdminRequiredMixin, CommandHandler):
 
 
 @dispatcher.register_handler
-class AssignRoleHandler(AdminRequiredMixin, CommandHandler):
+class AssignRoleHandler(CommandHandler):
     """/assignrole."""
 
     commands: ClassVar[list[str]] = ["assignrole"]
+    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
         args = event.payload.text.split(" ")[1:]
@@ -236,10 +239,11 @@ class AssignRoleHandler(AdminRequiredMixin, CommandHandler):
 
 
 @dispatcher.register_handler
-class RevokeRoleHandler(AdminRequiredMixin, CommandHandler):
+class RevokeRoleHandler(CommandHandler):
     """/revokerole."""
 
     commands: ClassVar[list[str]] = ["revokerole"]
+    middlewares = (admin_required,)
     description = "/revokerole id_пользователя роль - Отзывает роль у пользователя"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:

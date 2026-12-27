@@ -11,8 +11,8 @@ from vkt_bot.core.handlers.chats import (
     ChatInfoChangedHandler,
     ChatMembersJoinedHandler,
     ChatMembersLeftHandler,
-    CreateChatMiddleware,
 )
+from vkt_bot.core.middlewares import CreateChatMiddleware
 from vkt_bot.core.handlers.roles import CreateRoleHandler
 from vkt_bot.core.handlers.threads import SubscribeThreadsHandler
 from vkt_bot.core.handlers.webhooks import CreateWebhookHandler
@@ -123,19 +123,22 @@ class TestApiSource:
     """События опроса: ``source=api``, актор — тот, кто их вызвал."""
 
     async def test_chat_registered_on_first_message(
-        self, session: AsyncSession
+        self, dispatcher: Dispatcher, session: AsyncSession
     ) -> None:
-        await CreateChatMiddleware().on_event(make_event("new_message"))
+        dispatcher.add_event_middleware(CreateChatMiddleware())
+        await dispatcher.trigger(make_event("new_message"))
 
         (row,) = await EventRepository(session).list()
         assert row.type == "chat.registered"
         assert row.source is EventSource.API
         assert row.chat_id
 
-    async def test_second_message_writes_nothing(self, session: AsyncSession) -> None:
-        middleware = CreateChatMiddleware()
-        await middleware.on_event(make_event("new_message"))
-        await middleware.on_event(make_event("new_message"))
+    async def test_second_message_writes_nothing(
+        self, dispatcher: Dispatcher, session: AsyncSession
+    ) -> None:
+        dispatcher.add_event_middleware(CreateChatMiddleware())
+        await dispatcher.trigger(make_event("new_message"))
+        await dispatcher.trigger(make_event("new_message"))
 
         assert await types_of(session) == ["chat.registered"]
 

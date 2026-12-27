@@ -18,17 +18,18 @@ from vkt_bot.app import dispatcher
 from vkt_bot.core.events import Actor, EventType, emit
 from vkt_bot.core.models.event import EntityType, EventSource
 from vkt_bot.core.handlers.callback import CallbackData, WebhookCallbackData
-from vkt_bot.core.handlers.mixins import AdminRequiredMixin
+from vkt_bot.core.middlewares import admin_required
 from vkt_bot.utils.message import mention
 
 logger = structlog.get_logger("vkt_bot.handlers.webhooks")
 
 
 @dispatcher.register_handler
-class CreateWebhookHandler(AdminRequiredMixin, CommandHandler):
+class CreateWebhookHandler(CommandHandler):
     """/createwebhook."""
 
     commands: ClassVar[list[str]] = ["createwebhook"]
+    middlewares = (admin_required,)
     description = "/createwebhook название - Создать вебхук для текущего чата"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
@@ -141,10 +142,11 @@ class ListWebhooksHandler(CommandHandler):
 
 
 @dispatcher.register_handler
-class DeleteWebhookHandler(AdminRequiredMixin, CommandHandler):
+class DeleteWebhookHandler(CommandHandler):
     """/deletewebhook."""
 
     commands: ClassVar[list[str]] = ["deletewebhook"]
+    middlewares = (admin_required,)
     description = "/deletewebhook ID_вебхука - Удалить вебхук"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
@@ -208,10 +210,11 @@ class DeleteWebhookHandler(AdminRequiredMixin, CommandHandler):
 
 
 @dispatcher.register_handler
-class RegenerateWebhookKeyHandler(AdminRequiredMixin, CommandHandler):
+class RegenerateWebhookKeyHandler(CommandHandler):
     """/regeneratewebhookkey."""
 
     commands: ClassVar[list[str]] = ["regeneratewebhookkey"]
+    middlewares = (admin_required,)
     description = "/regeneratewebhookkey ID_вебхука - Перегенерировать API ключ вебхука"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
@@ -274,10 +277,11 @@ class RegenerateWebhookKeyHandler(AdminRequiredMixin, CommandHandler):
 
 
 @dispatcher.register_handler
-class ToggleWebhookHandler(AdminRequiredMixin, CommandHandler):
+class ToggleWebhookHandler(CommandHandler):
     """/togglewebhook."""
 
     commands: ClassVar[list[str]] = ["togglewebhook"]
+    middlewares = (admin_required,)
     description = "/togglewebhook ID_вебхука - Включить/выключить вебхук"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:

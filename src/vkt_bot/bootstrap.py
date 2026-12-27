@@ -66,11 +66,13 @@ def bootstrap() -> None:
     importlib.import_module("vkt_bot.core.handlers")
 
     # Действия бота становятся событиями: клиент сам в базу не ходит.
-    from vkt_bot.app import bot
+    from vkt_bot.app import bot, dispatcher
     from vkt_bot.core.api_logs import record_api_log
     from vkt_bot.core.bot_events import record_bot_action
     from vkt_bot.core.messages import record_outgoing
+    from vkt_bot.core.middlewares import CreateChatMiddleware
 
+    dispatcher.add_event_middleware(CreateChatMiddleware())
     bot.event_sink = record_bot_action
     # Свои сообщения — в историю чата: в поток событий они не приходят.
     bot.message_sink = record_outgoing
