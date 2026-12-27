@@ -27,6 +27,7 @@ import ApiLogsView from '@/views/ApiLogsView.vue'
 import WebhooksView from '@/views/WebhooksView.vue'
 import AiSessionsView from '@/views/AiSessionsView.vue'
 import MainLayout from '@/layouts/MainLayout.vue'
+import { IS_DEV_ENV } from '@/lib/env'
 // Расширение RouteMeta живёт здесь же, где описаны группы меню.
 import './nav'
 
@@ -252,13 +253,18 @@ router.beforeEach(async (to) => {
 })
 
 const APP_TITLE = 'VKWS Бот'
+const TITLE_PREFIX = IS_DEV_ENV ? '[DEV] ' : ''
+
+function formatDocumentTitle(pageTitle?: string): string {
+  const base = pageTitle ? `${pageTitle} | ${APP_TITLE}` : APP_TITLE
+  return `${TITLE_PREFIX}${base}`
+}
+
+document.title = formatDocumentTitle()
 
 router.afterEach((to) => {
-  if (to.name === 'dashboard' || !to.meta.title) {
-    document.title = APP_TITLE
-  } else {
-    document.title = `${to.meta.title} | ${APP_TITLE}`
-  }
+  const pageTitle = to.name === 'dashboard' ? undefined : to.meta.title
+  document.title = formatDocumentTitle(pageTitle)
 })
 
 export default router

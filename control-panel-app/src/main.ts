@@ -5,7 +5,10 @@ import { VueQueryPlugin } from '@tanstack/vue-query'
 
 import App from './App.vue'
 import router from './router'
+import { applyDevFavicon } from './lib/env'
 import './hey-api' // Initialize API client configuration
+
+applyDevFavicon()
 
 const app = createApp(App)
 
