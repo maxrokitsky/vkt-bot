@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import signal
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from watchfiles import Change, PythonFilter
 
 from vkt_bot import main as main_module
 
@@ -59,6 +61,25 @@ class TestMainCoroutine:
         with pytest.raises(RuntimeError, match="боом"):
             await main_module.main()
 
+    async def test_sigterm_cancels_main(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        started = asyncio.Event()
+
+        async def run() -> None:
+            started.set()
+            await asyncio.Future()
+
+        monkeypatch.setattr(main_module.dispatcher, "run", run)
+
+        with caplog.at_level("INFO", logger="vkt_bot"):
+            task = asyncio.create_task(main_module.main())
+            await started.wait()
+            signal.raise_signal(signal.SIGTERM)
+            await task
+
+        assert "bot.stopped" in caplog.text
+
 
 class TestStartBot:
     """``start_bot``."""
@@ -78,9 +99,56 @@ class TestStartBot:
             main_module.asyncio, "run", lambda coro: calls.append("run") or coro.close()
         )
 
-        main_module.start_bot()
+        main_module.start_bot(argv=[])
 
         assert calls == ["check", "app", "run"]
+
+    def test_reload_runs_watchfiles_on_default_dirs(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_run_process(*paths: str, **kwargs: Any) -> int:  # noqa: ANN401
+            captured["paths"] = paths
+            captured.update(kwargs)
+            return 0
+
+        monkeypatch.setattr(main_module, "check_settings", lambda: None)
+        monkeypatch.setattr(main_module, "init_logging", lambda: None)
+        monkeypatch.setattr(main_module, "run_process", fake_run_process)
+
+        with caplog.at_level("INFO", logger="vkt_bot"):
+            main_module.start_bot(argv=["--reload"])
+            captured["callback"]({(Change.modified, "src/vkt_bot/main.py")})
+
+        assert captured["paths"] == main_module.RELOAD_DIRS
+        assert captured["target"] is main_module._run_bot
+        assert isinstance(captured["watch_filter"], PythonFilter)
+        assert "bot.reload_enabled" in caplog.text
+        assert "bot.reloading" in caplog.text
+
+    def test_reload_accepts_custom_dirs(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        captured: dict[str, Any] = {}
+
+        def fake_run_process(*paths: str, **kwargs: Any) -> int:  # noqa: ANN401
+            captured["paths"] = paths
+            return 0
+
+        monkeypatch.setattr(main_module, "check_settings", lambda: None)
+        monkeypatch.setattr(main_module, "init_logging", lambda: None)
+        monkeypatch.setattr(main_module, "run_process", fake_run_process)
+
+        main_module.start_bot(
+            argv=[
+                "--reload",
+                "--reload-dir",
+                "/app/src",
+                "--reload-dir",
+                "/app/plugins",
+            ]
+        )
+
+        assert captured["paths"] == ("/app/src", "/app/plugins")
 
 
 class TestStartServer:
@@ -103,6 +171,7 @@ class TestStartServer:
         assert captured["target"] == "vkt_bot.webapp.app:create_app"
         assert captured["host"] == "0.0.0.0"  # noqa: S104
         assert captured["port"] == 8765
+        assert captured["reload_dirs"] == list(main_module.RELOAD_DIRS)
 
 
 class TestExportSchema:

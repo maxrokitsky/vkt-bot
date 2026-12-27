@@ -69,7 +69,15 @@ services:
     environment:
       <<: *net
       SERVICE_NAME: vkt-bot
-    command: ["uv", "run", "bot"]
+    command:
+      - bot
+      - --reload
+      - --reload-dir
+      - /app/src
+      - --reload-dir
+      - /app/packages
+      - --reload-dir
+      - /app/plugins
 
   server:
     <<: *app
@@ -106,15 +114,15 @@ services:
     # реплики × max-async-tasks, и держать его в голове проще с одной
     # репликой: лимиты у шлюза модели общие на всех.
     command:
-      - taskiq
-      - worker
-      - vkt_bot.worker.app:broker
-      - --workers
-      - "1"
-      - --max-async-tasks
-      - "3"
-      - --shutdown-timeout
-      - "150"
+      - watchfiles
+      - --filter
+      - python
+      - --target-type
+      - command
+      - taskiq worker vkt_bot.worker.app:broker --workers 1 --max-async-tasks 3 --shutdown-timeout 150
+      - /app/src
+      - /app/packages
+      - /app/plugins
     # Больше, чем AI_TIMEOUT_SECONDS (120): подтверждений у очереди нет,
     # и недоработанная при выкладке задача пропадёт вместе с ответом.
     stop_grace_period: 160s
@@ -125,4 +133,13 @@ services:
       <<: *net
       SERVICE_NAME: vkt-scheduler
     # Строго один: второй экземпляр запустит каждую чистку дважды.
-    command: ["taskiq", "scheduler", "vkt_bot.worker.app:scheduler"]
+    command:
+      - watchfiles
+      - --filter
+      - python
+      - --target-type
+      - command
+      - taskiq scheduler vkt_bot.worker.app:scheduler
+      - /app/src
+      - /app/packages
+      - /app/plugins
