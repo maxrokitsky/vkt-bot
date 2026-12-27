@@ -41,6 +41,25 @@ def is_unassignable_role(role_or_name: Role | str) -> bool:
     return _role_name(role_or_name).lower() in UNASSIGNABLE_ROLES
 
 
+async def is_bot_user(
+    session: AsyncSession,
+    user_id: str,
+    *,
+    user: ChatUser | None = None,
+) -> bool:
+    """Является ли пользователь ботом (включая самого текущего бота)."""
+    from vkt_bot.app import dispatcher
+
+    if dispatcher.info is not None and dispatcher.info.userId == user_id:
+        return True
+    if user is not None:
+        return bool(user.is_bot)
+    flag = await session.scalar(
+        sa.select(ChatUser.is_bot).where(ChatUser.id == user_id)
+    )
+    return bool(flag)
+
+
 async def is_global_admin(
     session: AsyncSession,
     user_id: str,

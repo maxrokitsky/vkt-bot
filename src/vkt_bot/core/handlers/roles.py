@@ -34,6 +34,7 @@ from vkt_bot.core.repositories.role import (
 )
 from vkt_bot.core.roles import (
     can_manage_role,
+    is_bot_user,
     is_global_admin,
     is_role_manager,
     is_system_role,
@@ -219,6 +220,13 @@ class AssignRoleHandler(CommandHandler):
                     )
                     return
 
+                if await is_bot_user(session, user_id):
+                    await bot.send_text(
+                        event.payload.chat.chatId,
+                        f"{mention(event.payload.sender.userId)}, ботам нельзя назначать роли.",
+                    )
+                    return
+
                 role_assignment_repository = RoleAssignmentRepository(session)
 
                 if await role_assignment_repository.query(
@@ -374,6 +382,13 @@ class AddRoleManagerHandler(CommandHandler):
                 await bot.send_text(
                     event.payload.chat.chatId,
                     f"{mention(sender_id)}, для системной роли {role.name} нельзя назначить менеджера.",
+                )
+                return
+
+            if await is_bot_user(session, user_id):
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(sender_id)}, бота нельзя назначить менеджером роли.",
                 )
                 return
 
@@ -627,11 +642,13 @@ class NotifyRoleIsTaggedHandler(MessageHandler):
 
         async with async_session() as session:
             try:
-                users = (
-                    await ChatUserRepository(session)
+                users = [
+                    u
+                    for u in await ChatUserRepository(session)
                     .query(ChatUserHasRoleQuery(roles=hashtags))
                     .list()
-                )
+                    if not u.is_bot
+                ]
                 if not users:
                     # Обычный хештег, а не призыв по роли: дальше идут
                     # запросы к API, и делать их незачем.

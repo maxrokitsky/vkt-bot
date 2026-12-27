@@ -20,6 +20,7 @@ from vkt_bot.core.repositories.role import (
 from vkt_bot.core.repositories.user import ChatUserRepository
 from vkt_bot.core.roles import (
     can_manage_role,
+    is_bot_user,
     is_global_admin,
     is_system_role,
     is_unassignable_role,
@@ -400,6 +401,11 @@ async def add_role_member(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Chat user not found",
         )
+    if await is_bot_user(session, user.id, user=user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bots cannot be assigned roles",
+        )
 
     existing = await session.scalar(
         sa.select(RoleAssignment).where(
@@ -530,6 +536,11 @@ async def add_role_manager(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Chat user not found",
+        )
+    if await is_bot_user(session, user.id, user=user):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bots cannot be role managers",
         )
 
     existing = await session.scalar(

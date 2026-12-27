@@ -6,6 +6,7 @@ import sqlalchemy as sa
 from pydantic_ai import RunContext
 
 from vkt_agent import AgentDeps
+from vkt_bot.core.chats import not_a_thread_condition
 from vkt_bot.core.models.chat import Chat, ChatMembership
 from vkt_bot.core.models.user import ChatUser
 
@@ -27,7 +28,7 @@ async def find_chats(ctx: RunContext[AgentDeps], query: str = "") -> str:
         query: часть названия или идентификатора; пусто — все доступные чаты.
     """
     deps = ctx.deps
-    stmt = sa.select(Chat)
+    stmt = sa.select(Chat).where(not_a_thread_condition())
     if query.strip():
         pattern = f"%{query.strip()}%"
         stmt = stmt.where(sa.or_(Chat.title.ilike(pattern), Chat.id.ilike(pattern)))

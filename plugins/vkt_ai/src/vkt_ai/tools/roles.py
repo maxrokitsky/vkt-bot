@@ -51,7 +51,10 @@ async def role_members(ctx: RunContext[AgentDeps], role: str) -> str:
         sa.select(ChatUser)
         .join(RoleAssignment, RoleAssignment.user_id == ChatUser.id)
         .join(Role, Role.id == RoleAssignment.role_id)
-        .where(sa.func.lower(Role.name) == name.lower())
+        .where(
+            sa.func.lower(Role.name) == name.lower(),
+            ChatUser.is_bot.is_(False),
+        )
         .limit(LIMIT)
     )
     rows = (await deps.session.scalars(stmt)).all()

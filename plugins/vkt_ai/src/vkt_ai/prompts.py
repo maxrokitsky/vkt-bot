@@ -108,11 +108,12 @@ def build_prompt(
     global_memory: str | None = None,
     static_context: str | None = None,
     chat_memory: str | None = None,
+    actor: str | None = None,
 ) -> str:
     """Собрать пользовательскую часть запроса.
 
     Порядок: глобальная память → статический контекст чата → динамическая
-    память чата → история переписки → цитата → вопрос.
+    память чата → история переписки → цитата → автор и вопрос.
     """
     blocks = [
         _fenced(header, footer, body)
@@ -125,9 +126,10 @@ def build_prompt(
         )
         if body
     ]
+    prefix = f"Спрашивающий: {actor}\n" if actor else ""
     if not blocks:
-        return question
-    return "\n\n".join([*blocks, f"Вопрос: {question}"])
+        return f"{prefix}{question}" if prefix else question
+    return "\n\n".join([*blocks, f"{prefix}Вопрос: {question}"])
 
 
 def strip_context(prompt: str) -> str:

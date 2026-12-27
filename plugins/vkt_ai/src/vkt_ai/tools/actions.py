@@ -21,7 +21,7 @@ from vkt_bot.core.repositories.role import (
     RoleRepository,
 )
 from vkt_bot.core.repositories.user import ChatUserRepository
-from vkt_bot.core.roles import can_manage_role, is_unassignable_role
+from vkt_bot.core.roles import can_manage_role, is_bot_user, is_unassignable_role
 from vkt_bot.db.exceptions import NotFoundError
 
 from .. import events as ai_events
@@ -44,24 +44,29 @@ def _clean_role_name(raw: str) -> str:
 
 
 @registry.tool(mutates=True)
-async def assign_role(ctx: RunContext[AgentDeps], user_id: str, role: str) -> str:
+async def assign_role(ctx: RunContext[AgentDeps], role: str, user_id: str = "") -> str:
     """Назначить роль пользователю.
 
-    Доступно администраторам бота и менеджерам указанной роли.
+    Доступно администраторам бота и менеджерам указанной роли. Ботам роли не
+    назначаются.
 
     Args:
-        user_id: Идентификатор пользователя VK Teams (например email или id).
         role: Название роли (без `#`).
+        user_id: Идентификатор пользователя VK Teams; пусто — назначить самому
+            спрашивающему («добавь меня в роль»).
     """
     deps = ctx.deps
     db = deps.session
-    target_user = user_id.strip()
+    target_user = user_id.strip() or deps.actor.user_id
     role_name = _clean_role_name(role)
     if not target_user or not role_name:
-        return "Нужны оба параметра: user_id и название роли."
+        return "Нужно указать название роли."
 
     if is_unassignable_role(role_name):
         return f"Роль «{role_name}» системная, назначать её нельзя."
+
+    if await is_bot_user(db, target_user):
+        return f"Пользователю {target_user} нельзя назначить роль: это бот."
 
     role_repo = RoleRepository(db)
     try:
@@ -103,21 +108,22 @@ async def assign_role(ctx: RunContext[AgentDeps], user_id: str, role: str) -> st
 
 
 @registry.tool(mutates=True)
-async def revoke_role(ctx: RunContext[AgentDeps], user_id: str, role: str) -> str:
+async def revoke_role(ctx: RunContext[AgentDeps], role: str, user_id: str = "") -> str:
     """Снять роль с пользователя.
 
     Доступно администраторам бота и менеджерам указанной роли.
 
     Args:
-        user_id: Идентификатор пользователя VK Teams.
         role: Название роли (без `#`).
+        user_id: Идентификатор пользователя VK Teams; пусто — снять с самого
+            спрашивающего («убери у меня роль»).
     """
     deps = ctx.deps
     db = deps.session
-    target_user = user_id.strip()
+    target_user = user_id.strip() or deps.actor.user_id
     role_name = _clean_role_name(role)
     if not target_user or not role_name:
-        return "Нужны оба параметра: user_id и название роли."
+        return "Нужно указать название роли."
 
     if is_unassignable_role(role_name):
         return f"Роль «{role_name}» системная, снимать её нельзя."
@@ -262,6 +268,8 @@ async def send_chat_message(ctx: RunContext[AgentDeps], chat_id: str, text: str)
     body = text.strip()
     if not target_chat or not body:
         return "Нужны оба параметра: chat_id и текст сообщения."
+    if await is_bot_user(deps.session, target_chat):
+        return f"Нельзя отправить сообщение боту ({target_chat})."
     if deps.bot is None:
         return "Клиент бота недоступен в текущей сессии."
 

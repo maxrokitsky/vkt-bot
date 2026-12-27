@@ -29,6 +29,7 @@ from vkt_bot.core.repositories.role import (
 from vkt_bot.core.repositories.user import ChatUserRepository
 from vkt_bot.core.roles import (
     can_manage_role,
+    is_bot_user,
     is_role_manager,
     is_system_role,
     is_unassignable_role,
@@ -390,6 +391,12 @@ async def handle_assign_role_input(ctx: MenuContext, event: NewMessageEvent) -> 
             awaiting_input="role:assign",
         )
 
+    if await is_bot_user(ctx.db, target_id):
+        ctx.args = ("1",)
+        screen = await render_role_members(ctx)
+        screen.text = "⚠️ Ботам нельзя назначать роли.\n\n" + (screen.text or "")
+        return screen
+
     repo = RoleAssignmentRepository(ctx.db)
     if await repo.query(
         RoleAssignmentByUserAndRoleQuery(user_id=target_id, role_id=role.id)
@@ -511,6 +518,13 @@ async def handle_add_manager_input(ctx: MenuContext, event: NewMessageEvent) -> 
             screen_name="role_mgr_add_wait",
             awaiting_input="role:mgr_add",
         )
+
+    if await is_bot_user(ctx.db, target_id):
+        screen = await render_role_managers(ctx)
+        screen.text = "⚠️ Бота нельзя назначить менеджером роли.\n\n" + (
+            screen.text or ""
+        )
+        return screen
 
     if await is_role_manager(ctx.db, target_id, role.id):
         screen = await render_role_managers(ctx)

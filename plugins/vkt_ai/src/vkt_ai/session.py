@@ -168,6 +168,7 @@ async def _run(bot: VKTeams, request: SessionRequest) -> None:
                 global_memory=memory.global_memory,
                 static_context=memory.static_context,
                 chat_memory=memory.chat_memory,
+                actor=f"{actor.display_name} (id: {actor.user_id})",
             )
 
         # В проактивной сессии мутирующие инструменты отключены: бот может

@@ -81,6 +81,27 @@ class TestRoleActionTools:
         ).run(deps, "назначь")
         assert "Назначена роль «devops»" in res_assign.output
 
+        # Пустой user_id — назначение и снятие роли самому себе.
+        res_self_assign = await _runner_calling("assign_role", {"role": "devops"}).run(
+            deps, "добавь меня"
+        )
+        assert "Назначена роль «devops»" in res_self_assign.output
+        assert "admin1" in res_self_assign.output
+
+        res_self_revoke = await _runner_calling("revoke_role", {"role": "devops"}).run(
+            deps, "убери у меня"
+        )
+        assert "снята" in res_self_revoke.output
+        assert "admin1" in res_self_revoke.output
+
+        # Боту роль назначить нельзя.
+        await create_chat_user(session, "1011835311", is_bot=True)
+        await session.commit()
+        res_bot = await _runner_calling(
+            "assign_role", {"user_id": "1011835311", "role": "devops"}
+        ).run(deps, "назначь боту")
+        assert "бот" in res_bot.output.lower()
+
         res_revoke = await _runner_calling(
             "revoke_role", {"user_id": "target1", "role": "devops"}
         ).run(deps, "сними")
