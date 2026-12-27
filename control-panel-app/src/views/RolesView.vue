@@ -18,6 +18,7 @@ import DataTableShell from '@/components/data/DataTableShell.vue'
 import TablePagination from '@/components/data/TablePagination.vue'
 import RowActions from '@/components/data/RowActions.vue'
 import RoleFormDialog from '@/components/RoleFormDialog.vue'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -50,7 +51,9 @@ const {
 } = useConfirm<RoleResponse>()
 
 const { data, isPending, isError, refetch } = useQuery(
-  computed(() => listRolesApiRolesGetOptions({ query: { page: page.value, size: pageSize.value } })),
+  computed(() =>
+    listRolesApiRolesGetOptions({ query: { page: page.value, size: pageSize.value } }),
+  ),
 )
 
 function invalidate() {
@@ -145,6 +148,10 @@ function submit(name: string) {
             <TableCell>
               <span class="font-medium">{{ role.name }}</span>
               <span class="ml-2 font-mono text-xs text-muted-foreground">#{{ role.name }}</span>
+              <Badge v-if="role.is_system" variant="outline" class="ml-2">Системная</Badge>
+              <Badge v-else-if="!isAdmin && role.can_manage" variant="secondary" class="ml-2">
+                Вы управляете
+              </Badge>
             </TableCell>
             <TableCell class="tabular-nums">
               {{ role.member_count ?? 0 }}
@@ -153,7 +160,7 @@ function submit(name: string) {
               </span>
             </TableCell>
             <TableCell v-if="isAdmin" class="text-right">
-              <RowActions>
+              <RowActions v-if="!role.is_system">
                 <DropdownMenuItem @click="editing = { id: role.id, name: role.name }">
                   <Pencil />
                   Переименовать
@@ -194,9 +201,8 @@ function submit(name: string) {
           <AlertDialogDescription>
             Роль исчезнет у всех
             {{ roleToDelete?.member_count ?? 0 }}
-            {{
-              plural(roleToDelete?.member_count ?? 0, 'участника', 'участников', 'участников')
-            }}, и призыв #{{ roleToDelete?.name }} перестанет работать. Отменить нельзя.
+            {{ plural(roleToDelete?.member_count ?? 0, 'участника', 'участников', 'участников') }},
+            и призыв #{{ roleToDelete?.name }} перестанет работать. Отменить нельзя.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -1063,6 +1063,18 @@ export type RoleResponse = {
    * Member Count
    */
   member_count: number
+  /**
+   * Manager Count
+   */
+  manager_count: number
+  /**
+   * Can Manage
+   */
+  can_manage: boolean
+  /**
+   * Is System
+   */
+  is_system: boolean
 }
 
 /**
@@ -1092,9 +1104,25 @@ export type RoleWithMembersResponse = {
    */
   member_count: number
   /**
+   * Manager Count
+   */
+  manager_count: number
+  /**
+   * Can Manage
+   */
+  can_manage: boolean
+  /**
+   * Is System
+   */
+  is_system: boolean
+  /**
    * Members
    */
   members: Array<RoleMemberResponse>
+  /**
+   * Managers
+   */
+  managers: Array<RoleMemberResponse>
 }
 
 /**
@@ -2115,6 +2143,74 @@ export type RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponses = {
 
 export type RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponse =
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponses[keyof RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponses]
+
+export type AddRoleManagerApiRolesRoleIdManagersPostData = {
+  body: AddRoleMemberRequest
+  path: {
+    /**
+     * Role Id
+     */
+    role_id: string
+  }
+  query?: never
+  url: '/api/roles/{role_id}/managers'
+}
+
+export type AddRoleManagerApiRolesRoleIdManagersPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type AddRoleManagerApiRolesRoleIdManagersPostError =
+  AddRoleManagerApiRolesRoleIdManagersPostErrors[keyof AddRoleManagerApiRolesRoleIdManagersPostErrors]
+
+export type AddRoleManagerApiRolesRoleIdManagersPostResponses = {
+  /**
+   * Successful Response
+   */
+  201: RoleMemberResponse
+}
+
+export type AddRoleManagerApiRolesRoleIdManagersPostResponse =
+  AddRoleManagerApiRolesRoleIdManagersPostResponses[keyof AddRoleManagerApiRolesRoleIdManagersPostResponses]
+
+export type RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData = {
+  body?: never
+  path: {
+    /**
+     * Role Id
+     */
+    role_id: string
+    /**
+     * User Id
+     */
+    user_id: string
+  }
+  query?: never
+  url: '/api/roles/{role_id}/managers/{user_id}'
+}
+
+export type RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteError =
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteErrors[keyof RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteErrors]
+
+export type RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponses = {
+  /**
+   * Successful Response
+   */
+  204: void
+}
+
+export type RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponse =
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponses[keyof RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponses]
 
 export type ListChatUsersApiChatUsersGetData = {
   body?: never

@@ -6,7 +6,7 @@ from sqlalchemy import orm
 from vkt_bot.db.base import Model
 
 from .chat import Chat, ChatMembership
-from .role import Role, RoleAssignment
+from .role import Role, RoleAssignment, RoleManager
 
 
 class ChatUser(Model):
@@ -38,6 +38,9 @@ class ChatUser(Model):
     )
     role_assignments: orm.Mapped[list[RoleAssignment]] = orm.relationship(
         back_populates="user"
+    )
+    managed_roles: orm.Mapped[list[RoleManager]] = orm.relationship(
+        back_populates="user", cascade="all, delete-orphan"
     )
     chat_memberships: orm.Mapped[list[ChatMembership]] = orm.relationship(
         back_populates="user"

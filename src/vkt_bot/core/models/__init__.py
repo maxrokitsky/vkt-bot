@@ -11,7 +11,7 @@ from .event import (
 from .login_history import LoginHistory
 from .login_token import LoginToken
 from .message import Message
-from .role import Role, RoleAssignment
+from .role import Role, RoleAssignment, RoleManager
 from .thread import Thread
 from .user import ChatUser
 from .webhook import Webhook
@@ -23,6 +23,7 @@ __all__ = (
     "Chat",
     "ChatMembership",
     "RoleAssignment",
+    "RoleManager",
     "BotSettings",
     "EventRecord",
     "EventSource",

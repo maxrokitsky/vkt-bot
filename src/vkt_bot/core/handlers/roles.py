@@ -7,6 +7,7 @@ import structlog
 
 from pydantic import TypeAdapter
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from vkteams_client import VKTeams
@@ -22,11 +23,21 @@ from vkt_dispatcher.handlers import (
 from vkt_bot.db.repository import NotFoundError
 from vkt_bot.core.queries.roles import RoleAssignmentByUserAndRoleQuery, RoleByUserQuery
 from vkt_bot.core.queries.user import ChatUserHasRoleQuery
+from vkt_bot.core.models.role import RoleManager
 from vkt_bot.core.repositories.role import (
     CreateRoleAssignmentSchema,
+    CreateRoleManagerSchema,
     CreateRoleSchema,
     RoleAssignmentRepository,
+    RoleManagerRepository,
     RoleRepository,
+)
+from vkt_bot.core.roles import (
+    can_manage_role,
+    is_role_manager,
+    is_system_role,
+    is_unassignable_role,
+    list_role_managers,
 )
 from vkt_bot.core.repositories.chat import ChatMembershipRepository, ChatRepository
 from vkt_bot.core.repositories.user import ChatUserRepository
@@ -102,7 +113,7 @@ class DeleteRoleHandler(CommandHandler):
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
         args = event.payload.text.split(" ")[1:]
         role_name = args[0]
-        if role_name.lower() in ["admin", "botowner"]:
+        if is_system_role(role_name):
             await bot.send_text(
                 event.payload.chat.chatId,
                 f"{mention(event.payload.sender.userId)}, роль {role_name} нельзя удалить.",
@@ -172,7 +183,6 @@ class AssignRoleHandler(CommandHandler):
     """/assignrole."""
 
     commands: ClassVar[list[str]] = ["assignrole"]
-    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
         args = event.payload.text.split(" ")[1:]
@@ -192,14 +202,23 @@ class AssignRoleHandler(CommandHandler):
                     )
                     return
 
-                role_assignment_repository = RoleAssignmentRepository(session)
-
-                if role_name.lower() == "botowner":
+                if is_unassignable_role(role):
                     await bot.send_text(
                         event.payload.chat.chatId,
                         f"{mention(event.payload.sender.userId)}, роль {role_name} нельзя назначить.",
                     )
                     return
+
+                if not await can_manage_role(
+                    session, event.payload.sender.userId, role
+                ):
+                    await bot.send_text(
+                        event.payload.chat.chatId,
+                        f"{mention(event.payload.sender.userId)}, у вас нет прав управлять ролью {role.name}.",
+                    )
+                    return
+
+                role_assignment_repository = RoleAssignmentRepository(session)
 
                 if await role_assignment_repository.query(
                     RoleAssignmentByUserAndRoleQuery(user_id=user_id, role_id=role.id)
@@ -243,7 +262,6 @@ class RevokeRoleHandler(CommandHandler):
     """/revokerole."""
 
     commands: ClassVar[list[str]] = ["revokerole"]
-    middlewares = (admin_required,)
     description = "/revokerole id_пользователя роль - Отзывает роль у пользователя"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
@@ -262,10 +280,19 @@ class RevokeRoleHandler(CommandHandler):
                     )
                     return
 
-                if role_name.lower() in ["botowner"]:
+                if is_unassignable_role(role):
                     await bot.send_text(
                         event.payload.chat.chatId,
                         f"{mention(event.payload.sender.userId)}, роль {role_name} нельзя отозвать.",
+                    )
+                    return
+
+                if not await can_manage_role(
+                    session, event.payload.sender.userId, role
+                ):
+                    await bot.send_text(
+                        event.payload.chat.chatId,
+                        f"{mention(event.payload.sender.userId)}, у вас нет прав управлять ролью {role.name}.",
                     )
                     return
 
@@ -306,6 +333,185 @@ class RevokeRoleHandler(CommandHandler):
             chat_id=user_id,
             text=f'{mention(event.payload.sender.userId)}, роль "{role.name}" отозвана у пользователя {user_id}.',
         )
+
+
+@dispatcher.register_handler
+class AddRoleManagerHandler(CommandHandler):
+    """/addrolemanager."""
+
+    commands: ClassVar[list[str]] = ["addrolemanager"]
+    middlewares = (admin_required,)
+
+    async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
+        args = event.payload.text.split(" ")[1:]
+        if len(args) < 2:
+            await bot.send_text(
+                event.payload.chat.chatId,
+                f"{mention(event.payload.sender.userId)}, укажите id пользователя и название роли.",
+            )
+            return
+        user_id, role_name = args[0], args[1]
+
+        async with async_session() as session:
+            try:
+                role = await RoleRepository(session).get_by_name(role_name)
+            except NotFoundError:
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(event.payload.sender.userId)}, роль {role_name} не существует.",
+                )
+                return
+
+            if is_system_role(role):
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(event.payload.sender.userId)}, для системной роли {role.name} нельзя назначить менеджера.",
+                )
+                return
+
+            if await is_role_manager(session, user_id, role.id):
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(event.payload.sender.userId)}, пользователь {user_id} уже управляет ролью {role.name}.",
+                )
+                return
+
+            target_user = await ChatUserRepository(session).get_or_create(user_id)
+            manager = await RoleManagerRepository(session).create(
+                CreateRoleManagerSchema(role_id=role.id, user_id=user_id),
+                commit=False,
+            )
+            await session.flush()
+            await emit(
+                session,
+                EventType.ROLE_MANAGER_ADDED,
+                actor=Actor.from_event(event),
+                source=EventSource.COMMAND,
+                chat_id=event.payload.chat.chatId,
+                entity=(EntityType.ROLE_MANAGER, str(manager.id)),
+                payload={
+                    "role": role.name,
+                    "role_id": str(role.id),
+                    "target": target_user.display_name,
+                    "target_id": user_id,
+                },
+            )
+            await session.commit()
+
+        await bot.send_text(
+            event.payload.chat.chatId,
+            f"{mention(event.payload.sender.userId)}, пользователь {user_id} назначен менеджером роли {role.name}.",
+        )
+        await bot.send_text(
+            chat_id=user_id,
+            text=f'Вам выданы права управления ролью "{role.name}".',
+        )
+
+
+@dispatcher.register_handler
+class RemoveRoleManagerHandler(CommandHandler):
+    """/removerolemanager."""
+
+    commands: ClassVar[list[str]] = ["removerolemanager"]
+    middlewares = (admin_required,)
+
+    async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
+        args = event.payload.text.split(" ")[1:]
+        if len(args) < 2:
+            await bot.send_text(
+                event.payload.chat.chatId,
+                f"{mention(event.payload.sender.userId)}, укажите id пользователя и название роли.",
+            )
+            return
+        user_id, role_name = args[0], args[1]
+
+        async with async_session() as session:
+            try:
+                role = await RoleRepository(session).get_by_name(role_name)
+            except NotFoundError:
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(event.payload.sender.userId)}, роль {role_name} не существует.",
+                )
+                return
+
+            manager = await session.scalar(
+                sa.select(RoleManager).where(
+                    RoleManager.role_id == role.id,
+                    RoleManager.user_id == user_id,
+                )
+            )
+            if not manager:
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(event.payload.sender.userId)}, пользователь {user_id} не управляет ролью {role.name}.",
+                )
+                return
+
+            target_user = await ChatUserRepository(session).get_or_none(user_id)
+            manager_id = manager.id
+            await session.delete(manager)
+            await emit(
+                session,
+                EventType.ROLE_MANAGER_REMOVED,
+                actor=Actor.from_event(event),
+                source=EventSource.COMMAND,
+                chat_id=event.payload.chat.chatId,
+                entity=(EntityType.ROLE_MANAGER, str(manager_id)),
+                payload={
+                    "role": role.name,
+                    "role_id": str(role.id),
+                    "target": target_user.display_name if target_user else user_id,
+                    "target_id": user_id,
+                },
+            )
+            await session.commit()
+
+        await bot.send_text(
+            event.payload.chat.chatId,
+            f"{mention(event.payload.sender.userId)}, пользователь {user_id} снят с управления ролью {role.name}.",
+        )
+
+
+@dispatcher.register_handler
+class ListRoleManagersHandler(CommandHandler):
+    """/listrolemanagers."""
+
+    commands: ClassVar[list[str]] = ["listrolemanagers"]
+
+    async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
+        words = event.payload.text.split(" ")[1:]
+        if not words:
+            await bot.send_text(
+                event.payload.chat.chatId,
+                f"{mention(event.payload.sender.userId)}, укажите название роли.",
+            )
+            return
+
+        role_name = words[0]
+        async with async_session() as session:
+            try:
+                role = await RoleRepository(session).get_by_name(role_name)
+            except NotFoundError:
+                await bot.send_text(
+                    event.payload.chat.chatId,
+                    f"{mention(event.payload.sender.userId)}, роль {role_name} не найдена.",
+                )
+                return
+
+            managers = await list_role_managers(session, role.id)
+
+        if managers:
+            ids = "\n".join(user.id for user in managers)
+            await bot.send_text(
+                event.payload.chat.chatId,
+                f"{mention(event.payload.sender.userId)}, менеджеры роли {role.name}:\n{ids}",
+            )
+        else:
+            await bot.send_text(
+                event.payload.chat.chatId,
+                f"{mention(event.payload.sender.userId)}, у роли {role.name} нет назначенных менеджеров.",
+            )
 
 
 @dispatcher.register_handler

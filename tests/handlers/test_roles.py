@@ -12,13 +12,16 @@ from vkt_bot.core.handlers.callback import DeleteRoleCallbackData
 from vkt_bot.core.models.chat import ChatMembership
 from vkt_bot.core.models.thread import Thread
 from vkt_bot.core.handlers.roles import (
+    AddRoleManagerHandler,
     AssignRoleHandler,
     CreateRoleHandler,
     DeleteRoleConfirmation,
     DeleteRoleHandler,
+    ListRoleManagersHandler,
     ListRoleMembersHandler,
     ListRolesHandler,
     NotifyRoleIsTaggedHandler,
+    RemoveRoleManagerHandler,
     RevokeRoleHandler,
 )
 from vkteams_client.types import (
@@ -27,12 +30,13 @@ from vkteams_client.types import (
     ThreadSubscribersResponse,
 )
 
-from vkt_bot.core.models import Role, RoleAssignment
+from vkt_bot.core.models import Role, RoleAssignment, RoleManager
 from vkt_bot.core.repositories.role import RoleRepository
 from vkt_bot.db.exceptions import NotFoundError
 
 from tests.conftest import table_count
 from tests.factories import (
+    add_role_manager,
     assign_role,
     create_chat,
     create_chat_user,
@@ -363,6 +367,154 @@ class TestAssignRole:
             await AssignRoleHandler.handle(
                 owner_message("/assignrole u@example.com", owner_id), dispatcher
             )
+
+    async def test_role_manager_can_assign_managed_role(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        role = await create_role(session, "duty")
+        manager = await create_chat_user(session, "lead@example.com")
+        await add_role_manager(session, manager.id, role.id)
+
+        event = make_event(
+            "new_message",
+            text="/assignrole u@example.com duty",
+            **{"from": {"userId": manager.id}},
+        )
+        await AssignRoleHandler.handle(event, dispatcher)
+
+        assert await table_count(session, RoleAssignment) == 1
+        assert "назначена" in fake_bot.texts[0]
+
+    async def test_role_manager_can_assign_self(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        role = await create_role(session, "duty")
+        manager = await create_chat_user(session, "lead@example.com")
+        await add_role_manager(session, manager.id, role.id)
+
+        event = make_event(
+            "new_message",
+            text=f"/assignrole {manager.id} duty",
+            **{"from": {"userId": manager.id}},
+        )
+        await AssignRoleHandler.handle(event, dispatcher)
+
+        assert await table_count(session, RoleAssignment) == 1
+
+    async def test_role_manager_cannot_assign_other_role(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        duty = await create_role(session, "duty")
+        await create_role(session, "devs")
+        manager = await create_chat_user(session, "lead@example.com")
+        await add_role_manager(session, manager.id, duty.id)
+
+        event = make_event(
+            "new_message",
+            text="/assignrole u@example.com devs",
+            **{"from": {"userId": manager.id}},
+        )
+        await AssignRoleHandler.handle(event, dispatcher)
+
+        assert "нет прав" in fake_bot.texts[-1]
+        assert await table_count(session, RoleAssignment) == 0
+
+    async def test_superuser_can_assign_role_via_command(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        await create_role(session, "devs")
+        admin = await create_chat_user(session, "super@example.com", is_superuser=True)
+
+        event = make_event(
+            "new_message",
+            text="/assignrole u@example.com devs",
+            **{"from": {"userId": admin.id}},
+        )
+        await AssignRoleHandler.handle(event, dispatcher)
+
+        assert await table_count(session, RoleAssignment) == 1
+
+
+class TestRoleManagersCommands:
+    """``/addrolemanager``, ``/removerolemanager``, ``/listrolemanagers``."""
+
+    async def test_add_and_list_and_remove_manager(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+        owner_id: str,
+    ) -> None:
+        await create_role(session, "duty")
+
+        await AddRoleManagerHandler.handle(
+            owner_message("/addrolemanager lead@example.com duty", owner_id), dispatcher
+        )
+        assert await table_count(session, RoleManager) == 1
+        assert "назначен менеджером" in fake_bot.texts[0]
+
+        await ListRoleManagersHandler.handle(
+            make_event("new_message", text="/listrolemanagers duty"), dispatcher
+        )
+        assert "lead@example.com" in fake_bot.texts[-1]
+
+        await RemoveRoleManagerHandler.handle(
+            owner_message("/removerolemanager lead@example.com duty", owner_id),
+            dispatcher,
+        )
+        assert await table_count(session, RoleManager) == 0
+        assert "снят с управления" in fake_bot.texts[-1]
+
+    async def test_cannot_add_manager_for_system_role(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+        owner_id: str,
+    ) -> None:
+        await create_role(session, "admin")
+
+        await AddRoleManagerHandler.handle(
+            owner_message("/addrolemanager lead@example.com admin", owner_id),
+            dispatcher,
+        )
+
+        assert "системной роли" in fake_bot.texts[-1]
+        assert await table_count(session, RoleManager) == 0
+
+    async def test_role_manager_can_revoke_managed_role(
+        self,
+        dispatcher: Dispatcher,
+        fake_bot: FakeBot,
+        session: AsyncSession,
+    ) -> None:
+        role = await create_role(session, "duty")
+        manager = await create_chat_user(session, "lead@example.com")
+        member = await create_chat_user(session, "u@example.com")
+        await add_role_manager(session, manager.id, role.id)
+        await assign_role(session, member.id, role.id)
+
+        event = make_event(
+            "new_message",
+            text=f"/revokerole {member.id} duty",
+            **{"from": {"userId": manager.id}},
+        )
+        await RevokeRoleHandler.handle(event, dispatcher)
+
+        assert await table_count(session, RoleAssignment) == 0
+        assert "отозвана" in fake_bot.texts[0]
 
 
 class TestRevokeRole:

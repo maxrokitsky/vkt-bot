@@ -10,6 +10,7 @@ import {
 
 import { client } from '../client.gen'
 import {
+  addRoleManagerApiRolesRoleIdManagersPost,
   addRoleMemberApiRolesRoleIdMembersPost,
   assignRoleToUserApiChatUsersUserIdRolesRoleIdPost,
   createRoleApiRolesPost,
@@ -51,6 +52,7 @@ import {
   type Options,
   regenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePost,
   removeRoleFromUserApiChatUsersUserIdRolesRoleIdDelete,
+  removeRoleManagerApiRolesRoleIdManagersUserIdDelete,
   removeRoleMemberApiRolesRoleIdMembersUserIdDelete,
   rootGet,
   sendMessageApiChatsChatIdSendMessagePost,
@@ -62,6 +64,9 @@ import {
   updateWebhookGlWebhooksWebhookIdPatch,
 } from '../sdk.gen'
 import type {
+  AddRoleManagerApiRolesRoleIdManagersPostData,
+  AddRoleManagerApiRolesRoleIdManagersPostError,
+  AddRoleManagerApiRolesRoleIdManagersPostResponse,
   AddRoleMemberApiRolesRoleIdMembersPostData,
   AddRoleMemberApiRolesRoleIdMembersPostError,
   AddRoleMemberApiRolesRoleIdMembersPostResponse,
@@ -173,6 +178,9 @@ import type {
   RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteData,
   RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteError,
   RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteResponse,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteError,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponse,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteData,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteError,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponse,
@@ -719,7 +727,7 @@ export const getRoleApiRolesRoleIdGetQueryKey = (options: Options<GetRoleApiRole
 /**
  * Get Role
  *
- * Get role by ID with its members.
+ * Get role by ID with its members and managers.
  */
 export const getRoleApiRolesRoleIdGetOptions = (options: Options<GetRoleApiRolesRoleIdGetData>) =>
   queryOptions<
@@ -772,7 +780,7 @@ export const updateRoleApiRolesRoleIdPatchMutation = (
 /**
  * Add Role Member
  *
- * Add member to role. Admin only.
+ * Add member to role. Admin or role manager.
  */
 export const addRoleMemberApiRolesRoleIdMembersPostMutation = (
   options?: Partial<Options<AddRoleMemberApiRolesRoleIdMembersPostData>>,
@@ -801,7 +809,7 @@ export const addRoleMemberApiRolesRoleIdMembersPostMutation = (
 /**
  * Remove Role Member
  *
- * Remove member from role. Admin only.
+ * Remove member from role. Admin or role manager.
  */
 export const removeRoleMemberApiRolesRoleIdMembersUserIdDeleteMutation = (
   options?: Partial<Options<RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteData>>,
@@ -817,6 +825,64 @@ export const removeRoleMemberApiRolesRoleIdMembersUserIdDeleteMutation = (
   > = {
     mutationFn: async (fnOptions) => {
       const { data } = await removeRoleMemberApiRolesRoleIdMembersUserIdDelete({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Add Role Manager
+ *
+ * Add manager to role. Admin only.
+ */
+export const addRoleManagerApiRolesRoleIdManagersPostMutation = (
+  options?: Partial<Options<AddRoleManagerApiRolesRoleIdManagersPostData>>,
+): UseMutationOptions<
+  AddRoleManagerApiRolesRoleIdManagersPostResponse,
+  AddRoleManagerApiRolesRoleIdManagersPostError,
+  Options<AddRoleManagerApiRolesRoleIdManagersPostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    AddRoleManagerApiRolesRoleIdManagersPostResponse,
+    AddRoleManagerApiRolesRoleIdManagersPostError,
+    Options<AddRoleManagerApiRolesRoleIdManagersPostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await addRoleManagerApiRolesRoleIdManagersPost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Remove Role Manager
+ *
+ * Remove manager from role. Admin only.
+ */
+export const removeRoleManagerApiRolesRoleIdManagersUserIdDeleteMutation = (
+  options?: Partial<Options<RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData>>,
+): UseMutationOptions<
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponse,
+  RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteError,
+  Options<RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteResponse,
+    RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteError,
+    Options<RemoveRoleManagerApiRolesRoleIdManagersUserIdDeleteData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await removeRoleManagerApiRolesRoleIdManagersUserIdDelete({
         ...options,
         ...fnOptions,
         throwOnError: true,
@@ -975,7 +1041,7 @@ export const updateChatUserApiChatUsersUserIdPatchMutation = (
 /**
  * Remove Role From User
  *
- * Remove role from chat user. Admin only.
+ * Remove role from chat user. Admin or role manager.
  */
 export const removeRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteMutation = (
   options?: Partial<Options<RemoveRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteData>>,
@@ -1004,7 +1070,7 @@ export const removeRoleFromUserApiChatUsersUserIdRolesRoleIdDeleteMutation = (
 /**
  * Assign Role To User
  *
- * Assign role to chat user. Admin only.
+ * Assign role to chat user. Admin or role manager.
  */
 export const assignRoleToUserApiChatUsersUserIdRolesRoleIdPostMutation = (
   options?: Partial<Options<AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostData>>,

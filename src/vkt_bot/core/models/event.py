@@ -61,6 +61,7 @@ class EntityType(enum.StrEnum):
     ROLE = "role"
     CHAT = "chat"
     ROLE_ASSIGNMENT = "role_assignment"
+    ROLE_MANAGER = "role_manager"
     CHAT_MEMBERSHIP = "chat_membership"
     BOT_SETTINGS = "bot_settings"
     WEBHOOK = "webhook"

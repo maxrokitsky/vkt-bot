@@ -6,13 +6,18 @@ import uuid
 from typing import TYPE_CHECKING
 
 
-from vkt_bot.core.models import Role, RoleAssignment
+from vkt_bot.core.models import Role, RoleAssignment, RoleManager
 from vkt_bot.core.models.event import ActorType, EntityType, EventSource
 from vkt_bot.core.repositories.event import EventRepository
 from vkt_bot.core.repositories.role import RoleRepository
 
 from tests.conftest import auth_headers, table_count
-from tests.factories import assign_role, create_chat_user, create_role
+from tests.factories import (
+    add_role_manager,
+    assign_role,
+    create_chat_user,
+    create_role,
+)
 
 if TYPE_CHECKING:
     import httpx
@@ -359,6 +364,9 @@ class TestGetRole:
             "id": str(role.id),
             "name": "devs",
             "member_count": 1,
+            "manager_count": 0,
+            "can_manage": False,
+            "is_system": False,
             "members": [
                 {
                     "user_id": "ivan@example.com",
@@ -367,6 +375,7 @@ class TestGetRole:
                     "photo_url": None,
                 }
             ],
+            "managers": [],
         }
 
     async def test_members_sorted_by_name(
@@ -578,3 +587,142 @@ class TestRemoveRoleMember:
 
         assert response.status_code == 403
         assert await table_count(session, RoleAssignment) == 1
+
+
+class TestRoleManagersApi:
+    """Делегированное управление ролями в ``/api/roles``."""
+
+    async def test_admin_adds_and_removes_manager(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        superuser: ChatUser,
+        user: ChatUser,
+    ) -> None:
+        role = await create_role(session, "duty")
+
+        add_resp = await client.post(
+            f"/api/roles/{role.id}/managers",
+            json={"user_id": user.id},
+            headers=auth_headers(superuser.id),
+        )
+        assert add_resp.status_code == 201
+        assert add_resp.json()["user_id"] == user.id
+        assert await table_count(session, RoleManager) == 1
+
+        # В GET /api/roles/{id} менеджер видит can_manage=True и себя в managers.
+        detail = (
+            await client.get(f"/api/roles/{role.id}", headers=auth_headers(user.id))
+        ).json()
+        assert detail["can_manage"] is True
+        assert detail["manager_count"] == 1
+        assert [m["user_id"] for m in detail["managers"]] == [user.id]
+
+        # В GET /api/roles флаг can_manage тоже True только для управляемой роли.
+        other = await create_role(session, "devs")
+        listing = (await client.get("/api/roles", headers=auth_headers(user.id))).json()
+        by_name = {item["name"]: item for item in listing["items"]}
+        assert by_name["duty"]["can_manage"] is True
+        assert by_name["devs"]["can_manage"] is False
+        assert other.name == "devs"
+
+        del_resp = await client.delete(
+            f"/api/roles/{role.id}/managers/{user.id}",
+            headers=auth_headers(superuser.id),
+        )
+        assert del_resp.status_code == 204
+        assert await table_count(session, RoleManager) == 0
+
+        entries = await EventRepository(session).list()
+        assert [entry.type for entry in entries] == [
+            "role.manager_added",
+            "role.manager_removed",
+        ]
+
+    async def test_manager_can_add_and_remove_members_of_managed_role(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        user: ChatUser,
+    ) -> None:
+        duty = await create_role(session, "duty")
+        devs = await create_role(session, "devs")
+        target = await create_chat_user(session, "member@example.com")
+        await add_role_manager(session, user.id, duty.id)
+
+        # Свою управляемую роль может назначать и снимать.
+        add_ok = await client.post(
+            f"/api/roles/{duty.id}/members",
+            json={"user_id": target.id},
+            headers=auth_headers(user.id),
+        )
+        assert add_ok.status_code == 201
+
+        del_ok = await client.delete(
+            f"/api/roles/{duty.id}/members/{target.id}",
+            headers=auth_headers(user.id),
+        )
+        assert del_ok.status_code == 204
+
+        # Чужую роль — 403.
+        add_forbidden = await client.post(
+            f"/api/roles/{devs.id}/members",
+            json={"user_id": target.id},
+            headers=auth_headers(user.id),
+        )
+        assert add_forbidden.status_code == 403
+
+        # Назначать других менеджеров тоже нельзя — 403.
+        mgr_forbidden = await client.post(
+            f"/api/roles/{duty.id}/managers",
+            json={"user_id": target.id},
+            headers=auth_headers(user.id),
+        )
+        assert mgr_forbidden.status_code == 403
+
+        # Тот же доступ через /api/chat-users/{user_id}/roles/{role_id}.
+        assign_via_user = await client.post(
+            f"/api/chat-users/{target.id}/roles/{duty.id}",
+            headers=auth_headers(user.id),
+        )
+        assert assign_via_user.status_code == 201
+        remove_via_user = await client.delete(
+            f"/api/chat-users/{target.id}/roles/{duty.id}",
+            headers=auth_headers(user.id),
+        )
+        assert remove_via_user.status_code == 204
+        forbidden_via_user = await client.post(
+            f"/api/chat-users/{target.id}/roles/{devs.id}",
+            headers=auth_headers(user.id),
+        )
+        assert forbidden_via_user.status_code == 403
+
+    async def test_system_roles_are_protected(
+        self,
+        client: httpx.AsyncClient,
+        session: AsyncSession,
+        superuser: ChatUser,
+        user: ChatUser,
+    ) -> None:
+        admin_role = await create_role(session, "admin")
+
+        assert (
+            await client.post(
+                f"/api/roles/{admin_role.id}/managers",
+                json={"user_id": user.id},
+                headers=auth_headers(superuser.id),
+            )
+        ).status_code == 400
+        assert (
+            await client.patch(
+                f"/api/roles/{admin_role.id}",
+                json={"name": "superadmin"},
+                headers=auth_headers(superuser.id),
+            )
+        ).status_code == 400
+        assert (
+            await client.delete(
+                f"/api/roles/{admin_role.id}",
+                headers=auth_headers(superuser.id),
+            )
+        ).status_code == 400
