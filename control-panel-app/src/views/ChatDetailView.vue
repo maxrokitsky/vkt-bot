@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useQuery } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { useClipboard } from '@vueuse/core'
 import { Bot, Check, Crown, Link2, ScrollText, Send, Shield, Users, Webhook } from 'lucide-vue-next'
+import { toast } from 'vue-sonner'
 import {
+  deleteChatMemoryApiAiMemoriesChatsChatIdDeleteMutation,
   getChatApiChatsChatIdGetOptions,
   listChatEventsApiChatsChatIdEventsGetOptions,
   listChatUsersApiChatUsersGetOptions,
   listChatWebhooksApiChatsChatIdWebhooksGetOptions,
   listEventTypesApiEventsTypesGetOptions,
+  listProactiveChatsApiAiProactiveGetOptions,
+  listProactiveChatsApiAiProactiveGetQueryKey,
+  updateChatMemoryApiAiMemoriesChatsChatIdPutMutation,
+  updateProactiveChatApiAiProactiveChatsChatIdPutMutation,
 } from '@/client/@tanstack/vue-query.gen'
 import type { ChatResponse } from '@/client'
 import { API_BASE_URL } from '@/hey-api'
@@ -26,6 +32,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
+import { Textarea } from '@/components/ui/textarea'
 import { useListQuery } from '@/composables/useListQuery'
 import { chatTypeLabel } from '@/lib/chats'
 import { SEVERITY_VARIANTS, SOURCE_LABELS } from '@/lib/events'
@@ -35,6 +43,7 @@ import { plural } from '@/lib/plural'
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
+const queryClient = useQueryClient()
 
 const chatId = computed(() => route.params.id as string)
 const isAdmin = computed(() => authStore.isAdmin)
@@ -85,6 +94,55 @@ const { data: eventTypes } = useQuery(listEventTypesApiEventsTypesGetOptions())
 const eventTitles = computed(
   () => new Map((eventTypes.value ?? []).map((item) => [item.type, item.title])),
 )
+
+const { data: proactiveChats } = useQuery(
+  computed(() => ({
+    ...listProactiveChatsApiAiProactiveGetOptions(),
+    enabled: isAdmin.value,
+  })),
+)
+const chatAiState = computed(
+  () => proactiveChats.value?.find((item) => item.chat_id === chatId.value) ?? null,
+)
+const chatStaticDraft = ref('')
+const chatMemoryDraft = ref('')
+watch(
+  () => chatAiState.value,
+  (val) => {
+    if (!val) return
+    chatStaticDraft.value = val.static_context
+    chatMemoryDraft.value = val.memory_content
+  },
+  { immediate: true },
+)
+
+const toggleProactiveMutation = useMutation({
+  ...updateProactiveChatApiAiProactiveChatsChatIdPutMutation(),
+  onSuccess: () => {
+    queryClient.invalidateQueries({ queryKey: listProactiveChatsApiAiProactiveGetQueryKey() })
+    toast.success('Настройка проактивности обновлена')
+  },
+  onError: () => toast.error('Не удалось обновить проактивность'),
+})
+
+const saveChatMemoryMutation = useMutation({
+  ...updateChatMemoryApiAiMemoriesChatsChatIdPutMutation(),
+  onSuccess: () => {
+    queryClient.invalidateQueries({ queryKey: listProactiveChatsApiAiProactiveGetQueryKey() })
+    toast.success('Память чата сохранена')
+  },
+  onError: () => toast.error('Не удалось сохранить память чата'),
+})
+
+const clearChatMemoryMutation = useMutation({
+  ...deleteChatMemoryApiAiMemoriesChatsChatIdDeleteMutation(),
+  onSuccess: () => {
+    queryClient.invalidateQueries({ queryKey: listProactiveChatsApiAiProactiveGetQueryKey() })
+    chatMemoryDraft.value = ''
+    toast.success('Память чата очищена')
+  },
+  onError: () => toast.error('Не удалось очистить память чата'),
+})
 
 const membersDescription = computed(() => {
   const total = chat.value?.member_count ?? 0
@@ -265,6 +323,79 @@ function copyWebhookUrl(id: string) {
           title="Событий пока нет"
           description="Здесь появятся вход и уход участников, призывы по ролям, вызовы вебхуков и неудачные отправки."
         />
+      </PageSection>
+
+      <PageSection
+        v-if="isAdmin"
+        title="ИИ-агент в этом чате"
+        description="Проактивный режим и долгосрочная память чата"
+      >
+        <div class="space-y-4 rounded-lg border p-4">
+          <FieldRow
+            label="Проактивный режим"
+            description="Бот следит за перепиской и сам отвечает в обсуждении, когда может помочь"
+          >
+            <Switch
+              :model-value="Boolean(chatAiState?.proactive_enabled)"
+              @update:model-value="
+                toggleProactiveMutation.mutate({
+                  path: { chat_id: chatId },
+                  body: { enabled: Boolean($event) },
+                })
+              "
+            />
+          </FieldRow>
+
+          <div class="space-y-2 border-t pt-4">
+            <div class="flex items-center justify-between text-sm">
+              <span class="font-medium">Статический контекст</span>
+              <span class="text-xs text-muted-foreground">не изменяется ботом</span>
+            </div>
+            <Textarea
+              v-model="chatStaticDraft"
+              rows="5"
+              placeholder="Постоянное описание, правила и ссылки этого чата для ИИ-агента"
+              class="font-mono text-sm"
+            />
+          </div>
+
+          <div class="space-y-2 border-t pt-4">
+            <div class="flex items-center justify-between text-sm">
+              <span class="font-medium">Динамическая память</span>
+              <span v-if="chatAiState?.memory_updated_at" class="text-xs text-muted-foreground">
+                Обновлено {{ formatRelative(chatAiState.memory_updated_at) }}
+              </span>
+            </div>
+            <Textarea
+              v-model="chatMemoryDraft"
+              rows="6"
+              placeholder="Динамическая память пока пуста — обновляется автоматически каждые 5 сообщений"
+              class="font-mono text-sm"
+            />
+            <div class="flex justify-end gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                :disabled="clearChatMemoryMutation.isPending.value"
+                @click="clearChatMemoryMutation.mutate({ path: { chat_id: chatId } })"
+              >
+                Очистить динамическую
+              </Button>
+              <Button
+                size="sm"
+                :disabled="saveChatMemoryMutation.isPending.value"
+                @click="
+                  saveChatMemoryMutation.mutate({
+                    path: { chat_id: chatId },
+                    body: { content: chatMemoryDraft, static_context: chatStaticDraft },
+                  })
+                "
+              >
+                Сохранить
+              </Button>
+            </div>
+          </div>
+        </div>
       </PageSection>
 
       <PageSection title="Вебхуки" description="Внешние системы, которые пишут в этот чат">

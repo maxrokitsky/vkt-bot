@@ -35,6 +35,44 @@ class ToolCallStatus(enum.StrEnum):
     FAILED = "failed"
 
 
+class MemoryScope(enum.StrEnum):
+    """Область действия памяти агента."""
+
+    GLOBAL = "global"
+    CHAT = "chat"
+
+
+class AgentMemory(Model):
+    """Долгосрочная память агента: глобальная и по конкретному чату.
+
+    Обсуждения (треды) собственной памяти не ведут — они читаются
+    целиком в контексте. ``scope_key`` (``"global"`` или ``"chat:<id>"``)
+    держит уникальность одинаково в PostgreSQL и SQLite.
+    """
+
+    __tablename__ = "agent_memories"
+
+    id: orm.Mapped[int] = orm.mapped_column(primary_key=True, autoincrement=True)
+    scope: orm.Mapped[MemoryScope] = orm.mapped_column(enum_column(MemoryScope))
+    scope_key: orm.Mapped[str] = orm.mapped_column(sa.String(255), unique=True)
+    chat_id: orm.Mapped[str | None] = orm.mapped_column(index=True, default=None)
+    #: Динамическая память — обновляется ботом автоматически каждые N сообщений.
+    content: orm.Mapped[str] = orm.mapped_column(sa.Text, default="")
+    #: Статический контекст — задаётся админом и никогда не перезаписывается ботом.
+    static_context: orm.Mapped[str] = orm.mapped_column(
+        sa.Text, default="", server_default=""
+    )
+    last_message_id: orm.Mapped[int | None] = orm.mapped_column(default=None)
+    pending_messages: orm.Mapped[int] = orm.mapped_column(default=0, server_default="0")
+    updated_at: orm.Mapped[datetime.datetime] = orm.mapped_column(
+        server_default=sa.func.now()
+    )
+    updated_by: orm.Mapped[str | None] = orm.mapped_column(sa.String(128), default=None)
+
+    def __repr__(self) -> str:
+        return f"<AgentMemory {self.scope_key}>"
+
+
 class AgentSession(Model):
     """Диалог с агентом.
 

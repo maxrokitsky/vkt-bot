@@ -113,6 +113,20 @@ class MessageRepository(AsyncRepository[Message, int, CreateMessageSchema, Any])
         rows.reverse()
         return rows
 
+    async def after_id(
+        self,
+        chat_id: str,
+        *,
+        after_id: int | None = None,
+        limit: int = 50,
+    ) -> list[Message]:
+        """Новые сообщения чата строго после ``after_id`` в хронологическом порядке."""
+        stmt = self._visible().where(Message.chat_id == chat_id)
+        if after_id is not None:
+            stmt = stmt.where(Message.id > after_id)
+        stmt = stmt.order_by(Message.id.asc()).limit(limit)
+        return list((await self.session.scalars(stmt)).all())
+
     async def search(
         self,
         chat_id: str,
