@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from vkt_dispatcher import MiddlewareContext
 
 from vkt_bot.core.constants import MESSAGES_HISTORY_SETTING
-from vkt_bot.core.handlers.chats import CreateChatMiddleware
 from vkt_bot.core.handlers.messages import (
     HistoryHandler,
     MessageDeletedHandler,
     MessageEditedHandler,
 )
+from vkt_bot.core.middlewares import CreateChatMiddleware
 from vkt_bot.core.messages import (
     ATTACHMENT_PLACEHOLDER,
     message_text,
@@ -32,6 +33,7 @@ from tests.factories import make_event
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
+    from vkt_dispatcher import Dispatcher
 
     from tests.conftest import FakeBot
 
@@ -42,17 +44,28 @@ SENDER = {"firstName": "Бот", "lastName": "Админ", "userId": "botadmin@e
 
 
 @pytest.fixture
-def middleware() -> CreateChatMiddleware:
-    return CreateChatMiddleware()
+def run_middleware(dispatcher: Dispatcher) -> Any:  # noqa: ANN401
+    mw = CreateChatMiddleware()
+    ctx = MiddlewareContext(dispatcher=dispatcher, bot=dispatcher.bot)
+
+    async def _noop() -> None:
+        pass
+
+    async def _run(event: Any) -> None:  # noqa: ANN401
+        await mw(_noop, event, ctx)
+
+    return _run
 
 
 class TestRecording:
     """Запись входящих сообщений."""
 
     async def test_middleware_stores_message(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         message = await MessageRepository(session).get_by_msg_id(CHAT_ID, MSG_ID)
         assert message is not None
@@ -61,28 +74,34 @@ class TestRecording:
         assert message.is_outgoing is False
 
     async def test_repeated_event_does_not_duplicate(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
         """Повторная доставка события — обычное дело, дублей быть не должно."""
-        await middleware.on_event(make_event("new_message"))
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         assert await table_count(session, Message) == 1
 
     async def test_message_without_text_or_parts_gets_placeholder(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
-        await middleware.on_event(make_event("new_message", text=None))
+        await run_middleware(make_event("new_message", text=None))
 
         message = await MessageRepository(session).get_by_msg_id(CHAT_ID, MSG_ID)
         assert message is not None
         assert message.text == ATTACHMENT_PLACEHOLDER
 
     async def test_attachment_is_described(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
         """Раньше на месте любого вложения стояло безликое «[вложение]»."""
-        await middleware.on_event(
+        await run_middleware(
             make_event(
                 "new_message",
                 text=None,
@@ -104,34 +123,40 @@ class TestRecording:
         assert message.text == "[изображение: Схема]"
 
     async def test_unknown_author_is_still_recorded(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
         """Автора может не быть в ``chat_users``: внешнего ключа тут нет."""
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         message = await MessageRepository(session).get_by_msg_id(CHAT_ID, MSG_ID)
         assert message is not None
         assert message.user_id == "1234567890"
 
     async def test_disabled_history_records_nothing(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
         await BotSettingsRepository(session).set_value(MESSAGES_HISTORY_SETTING, "off")
         await session.commit()
 
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         assert await table_count(session, Message) == 0
 
     async def test_disabled_for_chat_only(
-        self, session: AsyncSession, middleware: CreateChatMiddleware
+        self,
+        session: AsyncSession,
+        run_middleware: Any,  # noqa: ANN401
     ) -> None:
         """``/history off`` гасит один чат, не трогая остальные."""
         await set_chat_history(session, CHAT_ID, enabled=False)
         await session.commit()
 
-        await middleware.on_event(make_event("new_message"))
-        await middleware.on_event(
+        await run_middleware(make_event("new_message"))
+        await run_middleware(
             make_event("new_message", chat={"chatId": "other@chat.agent"})
         )
 
@@ -265,10 +290,10 @@ class TestEditAndDelete:
     async def test_edit_updates_text(
         self,
         session: AsyncSession,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         fake_bot: FakeBot,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         await MessageEditedHandler.callback(fake_bot, make_event("edited_message"))
 
@@ -280,11 +305,11 @@ class TestEditAndDelete:
     async def test_delete_marks_row(
         self,
         session: AsyncSession,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         fake_bot: FakeBot,
     ) -> None:
         """Строка остаётся, но агенту она больше не достанется."""
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         await MessageDeletedHandler.callback(fake_bot, make_event("deleted_message"))
 
@@ -296,7 +321,7 @@ class TestEditAndDelete:
     async def test_edit_updates_even_when_history_is_off(
         self,
         session: AsyncSession,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         fake_bot: FakeBot,
     ) -> None:
         """Строка уже есть — оставить в ней доисправленный текст хуже.
@@ -304,7 +329,7 @@ class TestEditAndDelete:
         Выключение записи не должно консервировать то, что человек уже
         поправил.
         """
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
         await BotSettingsRepository(session).set_value(MESSAGES_HISTORY_SETTING, "off")
         await session.commit()
 

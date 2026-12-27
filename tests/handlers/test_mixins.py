@@ -1,4 +1,4 @@
-"""``AdminRequiredMixin``."""
+"""``AdminRequiredMiddleware``."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from vkt_bot.core.handlers.mixins import AdminRequiredMixin
+from vkt_bot.core.middlewares import AdminRequiredMiddleware, admin_required
 from vkt_bot.core.repositories.role import RoleRepository
 from vkt_dispatcher.handlers import CommandHandler
 
@@ -22,10 +22,11 @@ if TYPE_CHECKING:
     from vkt_bot.core.models import Role
 
 
-class Guarded(AdminRequiredMixin, CommandHandler):
-    """Хендлер под защитой миксина."""
+class Guarded(CommandHandler):
+    """Хендлер под защитой ``admin_required``."""
 
     commands = ["guarded"]
+    middlewares = (admin_required,)
 
     def __init__(self) -> None:
         super().__init__()
@@ -159,32 +160,33 @@ class TestAdminRoleBootstrap:
 
 
 class TestHelpers:
-    """Вспомогательные проверки миксина."""
+    """Вспомогательные проверки ``AdminRequiredMiddleware``."""
 
-    def test_check_user_is_owner(self, handler: Guarded, owner_id: str) -> None:
-        assert handler.check_user_is_owner(owner_id) is True
-        assert handler.check_user_is_owner("other") is False
+    def test_check_user_is_owner(self, owner_id: str) -> None:
+        mw = AdminRequiredMiddleware()
+        assert mw.check_user_is_owner(owner_id) is True
+        assert mw.check_user_is_owner("other") is False
 
     def test_check_user_is_owner_without_owner_id(
         self,
-        handler: Guarded,
         monkeypatch: pytest.MonkeyPatch,
         settings: VktSettings,
     ) -> None:
+        mw = AdminRequiredMiddleware()
         monkeypatch.setattr(settings, "owner_id", None)
-        assert handler.check_user_is_owner("anyone") is False
+        assert mw.check_user_is_owner("anyone") is False
 
     async def test_check_user_is_admin(
         self,
-        handler: Guarded,
         session: AsyncSession,
         admin_role: Role,
     ) -> None:
+        mw = AdminRequiredMiddleware()
         user = await create_chat_user(session, "admin-check@example.com")
-        assert await handler.check_user_is_admin(user.id) is False
+        assert await mw.check_user_is_admin(user.id) is False
 
         await assign_role(session, user.id, admin_role.id)
-        assert await handler.check_user_is_admin(user.id) is True
+        assert await mw.check_user_is_admin(user.id) is True
 
     async def test_non_message_event_raises(
         self, handler: Guarded, dispatcher: Dispatcher

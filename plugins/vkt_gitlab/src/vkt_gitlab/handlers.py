@@ -20,7 +20,7 @@ from vkt_gitlab.repositories import (
     GlWebhookRepository,
 )
 from vkt_bot.app import dispatcher
-from vkt_bot.core.handlers.mixins import AdminRequiredMixin
+from vkt_bot.core.middlewares import admin_required
 from vkt_bot.utils.message import mention
 from vkt_bot.utils.datetime import localize_datetime
 
@@ -28,10 +28,11 @@ logger = structlog.get_logger("vkt_gitlab.handlers")
 
 
 @dispatcher.register_handler
-class CreateGlWebhook(AdminRequiredMixin, CommandHandler):
+class CreateGlWebhook(CommandHandler):
     """/glwebhookadd"""
 
     commands: ClassVar[list[str]] = ["glwebhookadd"]
+    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent):
         if not event.payload.text:
@@ -80,10 +81,11 @@ class CreateGlWebhook(AdminRequiredMixin, CommandHandler):
 
 
 @dispatcher.register_handler
-class DeleteGlWebhookHandler(AdminRequiredMixin, CommandHandler):
+class DeleteGlWebhookHandler(CommandHandler):
     """/glwebhookdel."""
 
     commands: ClassVar[list[str]] = ["glwebhookdel"]
+    middlewares = (admin_required,)
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:
         """/glwebhookdel."""

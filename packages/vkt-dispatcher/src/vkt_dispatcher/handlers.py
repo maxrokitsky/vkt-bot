@@ -1,10 +1,16 @@
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, NoReturn
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 from vkteams_client.types import EventType, NewMessageEvent
 from .filters import Filter
+from .middleware import (
+    Middleware,
+    MiddlewareContext,
+    _handler_middlewares_active,
+    run_middleware_chain,
+)
 
 if TYPE_CHECKING:
     from .filters import FilterBase
@@ -22,25 +28,43 @@ class HandlerBase:
 
     filters: FilterBase | None = None
     callback: Callable[..., Any] | None = None
+    middlewares: ClassVar[Sequence[Middleware]] = ()
 
     def __init__(
         self,
         filters: FilterBase | None = None,
         callback: Callable[..., Any] | None = None,
+        middlewares: Sequence[Middleware] | None = None,
     ) -> None:
         """__init__."""
         if filters:
             self.filters = filters
         if callback:
             self.callback = callback
+        if middlewares is not None:
+            self.middlewares = tuple(middlewares)
 
     def check(self, event: Event, dispatcher: Dispatcher) -> bool:
         """Check."""
         return bool(not self.filters or self.filters(event))
 
-    async def handle(self, event: Event, dispatcher: Dispatcher) -> None:
+    async def _call_callback(self, event: Event, dispatcher: Dispatcher) -> None:
         if self.callback:
             await self.callback(bot=dispatcher.bot, event=event)
+
+    async def handle(self, event: Event, dispatcher: Dispatcher) -> None:
+        if self.middlewares and not _handler_middlewares_active.get():
+            ctx = MiddlewareContext(
+                dispatcher=dispatcher, bot=dispatcher.bot, handler=self
+            )
+            await run_middleware_chain(
+                self.middlewares,
+                lambda: self._call_callback(event, dispatcher),
+                event,
+                ctx,
+            )
+            return
+        await self._call_callback(event, dispatcher)
 
 
 class DefaultHandler(HandlerBase):
@@ -161,11 +185,13 @@ class CommandHandler(MessageHandler):
         filters: FilterBase | None = None,
         callback: Callable[..., Any] | None = None,
         roles: list[str] | None = None,
+        middlewares: Sequence[Middleware] | None = None,
     ) -> None:
         """__init__."""
         super().__init__(
             filters=Filter.command if filters is None else Filter.command & filters,
             callback=callback,
+            middlewares=middlewares,
         )
         if command:
             self.commands = [command] if command else []

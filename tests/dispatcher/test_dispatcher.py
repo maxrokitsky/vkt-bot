@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import aiohttp
 import pytest
 import structlog
-from vkt_dispatcher import Dispatcher
+from vkt_dispatcher import CallNext, Dispatcher, MiddlewareContext
 from vkt_dispatcher.filters import Filter
 from vkt_dispatcher.handlers import (
     CommandHandler,
@@ -16,7 +16,6 @@ from vkt_dispatcher.handlers import (
     HandlerBase,
     MessageHandler,
 )
-from vkt_dispatcher.middleware import Middleware
 
 from tests.factories import events_response, make_event
 
@@ -63,15 +62,33 @@ class TestRegistration:
         dispatcher.register_handler(second)
         assert dispatcher.handlers == [first, second]
 
-    def test_register_middleware_returns_class(self, dispatcher: Dispatcher) -> None:
-        assert dispatcher.register_middleware(Middleware) is Middleware
-        assert len(dispatcher.middlewares) == 1
-        assert isinstance(dispatcher.middlewares[0], Middleware)
+    def test_add_event_middleware_returns_instance(
+        self, dispatcher: Dispatcher
+    ) -> None:
+        async def noop(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            await call_next()
+
+        assert dispatcher.add_event_middleware(noop) is noop
+        assert dispatcher.event_middlewares == [noop]
+
+    def test_add_handler_middleware_returns_instance(
+        self, dispatcher: Dispatcher
+    ) -> None:
+        async def noop(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            await call_next()
+
+        assert dispatcher.add_handler_middleware(noop) is noop
+        assert dispatcher.handler_middlewares == [noop]
 
     def test_fresh_dispatcher_is_empty(self, fake_bot: FakeBot) -> None:
         dispatcher = Dispatcher(bot=fake_bot)  # type: ignore[arg-type]
         assert dispatcher.handlers == []
-        assert dispatcher.middlewares == []
+        assert dispatcher.event_middlewares == []
+        assert dispatcher.handler_middlewares == []
         assert dispatcher.tasks == []
         assert dispatcher.last_event_id == 0
         assert dispatcher.inited is False
@@ -213,124 +230,242 @@ class TestWrapHandler:
 
 
 class TestMiddlewares:
-    """``apply_middlewares`` — все четыре формы."""
+    """Луковичная цепочка middleware: event, handler и per-handler."""
 
-    async def test_plain_function(self, dispatcher: Dispatcher, log: list[str]) -> None:
-        class Sync(Middleware):
-            def on_event(self, event: Event) -> None:  # noqa: ARG002
-                log.append("sync")
-
-        dispatcher.register_middleware(Sync)
-        await dispatcher.trigger(make_event("new_message"))
-        assert log == ["sync"]
-
-    async def test_coroutine_function(
+    async def test_event_middleware_function_wraps_handlers(
         self, dispatcher: Dispatcher, log: list[str]
     ) -> None:
-        class Async(Middleware):
-            async def on_event(self, event: Event) -> None:  # noqa: ARG002
-                log.append("async")
+        async def mw(call_next: CallNext, event: Event, ctx: MiddlewareContext) -> None:  # noqa: ARG001
+            log.append("before")
+            await call_next()
+            log.append("after")
 
-        dispatcher.register_middleware(Async)
-        await dispatcher.trigger(make_event("new_message"))
-        assert log == ["async"]
-
-    async def test_generator_runs_before_and_after(
-        self, dispatcher: Dispatcher, log: list[str]
-    ) -> None:
-        class Gen(Middleware):
-            def on_event(self, event: Event) -> Any:  # noqa: ANN401, ARG002
-                log.append("before")
-                yield
-                log.append("after")
-
-        dispatcher.register_middleware(Gen)
+        dispatcher.add_event_middleware(mw)
         dispatcher.register_handler(Recorder(log, "handler"))
+
         await dispatcher.trigger(make_event("new_message"))
+
         assert log == ["before", "handler", "after"]
 
-    async def test_async_generator_runs_before_and_after(
+    async def test_event_middleware_class_with_config(
         self, dispatcher: Dispatcher, log: list[str]
     ) -> None:
-        class AsyncGen(Middleware):
-            async def on_event(self, event: Event) -> Any:  # noqa: ANN401, ARG002
-                log.append("before")
-                yield
-                log.append("after")
+        class Tagged:
+            def __init__(self, tag: str) -> None:
+                self.tag = tag
 
-        dispatcher.register_middleware(AsyncGen)
+            async def __call__(
+                self, call_next: CallNext, event: Event, ctx: MiddlewareContext
+            ) -> None:  # noqa: ARG002
+                log.append(f"before-{self.tag}")
+                await call_next()
+                log.append(f"after-{self.tag}")
+
+        dispatcher.add_event_middleware(Tagged("1"))
+        dispatcher.add_event_middleware(Tagged("2"))
         dispatcher.register_handler(Recorder(log, "handler"))
-        await dispatcher.trigger(make_event("new_message"))
-        assert log == ["before", "handler", "after"]
 
-    async def test_post_triggers_run_in_reverse_order(
+        await dispatcher.trigger(make_event("new_message"))
+
+        assert log == ["before-1", "before-2", "handler", "after-2", "after-1"]
+
+    async def test_event_middleware_can_short_circuit(
         self, dispatcher: Dispatcher, log: list[str]
     ) -> None:
-        def make(name: str) -> type[Middleware]:
-            class Gen(Middleware):
-                def on_event(self, event: Event) -> Any:  # noqa: ANN401, ARG002
-                    log.append(f"before-{name}")
-                    yield
-                    log.append(f"after-{name}")
+        async def blocker(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            log.append("blocked")
 
-            return Gen
+        dispatcher.add_event_middleware(blocker)
+        dispatcher.register_handler(Recorder(log, "handler"))
 
-        dispatcher.register_middleware(make("1"))
-        dispatcher.register_middleware(make("2"))
         await dispatcher.trigger(make_event("new_message"))
 
-        assert log == ["before-1", "before-2", "after-2", "after-1"]
+        assert log == ["blocked"]
 
-    async def test_default_middleware_is_a_noop(self, dispatcher: Dispatcher) -> None:
-        dispatcher.register_middleware(Middleware)
-        await dispatcher.trigger(make_event("new_message"))
+    async def test_event_middleware_error_is_logged_and_skips_handlers(
+        self,
+        dispatcher: Dispatcher,
+        log: list[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """Сбой в event-middleware не роняет polling; хендлеры не запускаются."""
 
-    async def test_on_callback_wraps_each_handler(
+        async def boom(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            msg = "боом"
+            raise RuntimeError(msg)
+
+        dispatcher.add_event_middleware(boom)
+        dispatcher.register_handler(Recorder(log, "handler"))
+
+        with caplog.at_level("ERROR", logger="vkt_dispatcher"):
+            await dispatcher.trigger(make_event("new_message"))
+
+        assert log == []
+        assert "middleware.failed" in caplog.text
+
+    async def test_finally_runs_when_inner_middleware_fails(
+        self,
+        dispatcher: Dispatcher,
+        log: list[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        async def outer(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            log.append("acquire")
+            try:
+                await call_next()
+            finally:
+                log.append("release")
+
+        async def broken(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            msg = "боом"
+            raise RuntimeError(msg)
+
+        dispatcher.add_event_middleware(outer)
+        dispatcher.add_event_middleware(broken)
+
+        with caplog.at_level("ERROR", logger="vkt_dispatcher"):
+            await dispatcher.trigger(make_event("new_message"))
+
+        assert log == ["acquire", "release"]
+
+    async def test_handler_middleware_wraps_each_handler_and_sees_it(
         self, dispatcher: Dispatcher, log: list[str]
     ) -> None:
-        class PerHandler(Middleware):
-            def on_callback(self, event: Event) -> Any:  # noqa: ANN401, ARG002
-                log.append("enter")
-                yield
-                log.append("exit")
+        seen_handlers: list[HandlerBase | None] = []
 
-        dispatcher.register_middleware(PerHandler)
-        dispatcher.register_handler(Recorder(log, "a"))
-        dispatcher.register_handler(Recorder(log, "b"))
+        async def per_handler(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            seen_handlers.append(ctx.handler)
+            log.append("enter")
+            await call_next()
+            log.append("exit")
+
+        first = Recorder(log, "a")
+        second = Recorder(log, "b")
+        dispatcher.add_handler_middleware(per_handler)
+        dispatcher.register_handler(first)
+        dispatcher.register_handler(second)
 
         await dispatcher.trigger(make_event("new_message"))
 
         assert log.count("enter") == 2
         assert log.count("exit") == 2
+        assert set(seen_handlers) == {first, second}
 
-    async def test_middleware_sees_the_event(self, dispatcher: Dispatcher) -> None:
-        seen: list[Event] = []
-
-        class Spy(Middleware):
-            async def on_event(self, event: Event) -> None:
-                seen.append(event)
-
-        dispatcher.register_middleware(Spy)
-        event = make_event("new_message")
-        await dispatcher.trigger(event)
-        assert seen == [event]
-
-    async def test_middleware_exception_propagates(
+    async def test_handler_middleware_can_catch_handler_exception(
         self, dispatcher: Dispatcher, log: list[str]
     ) -> None:
-        """Ошибка в ``on_event`` не глушится: хендлеры не запускаются."""
+        async def catcher(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            try:
+                await call_next()
+            except ValueError as err:
+                log.append(f"caught:{err}")
 
-        class Boom(Middleware):
-            async def on_event(self, event: Event) -> None:  # noqa: ARG002
-                msg = "боом"
-                raise RuntimeError(msg)
+        class Failing(HandlerBase):
+            async def handle(self, event: Event, dispatcher: Dispatcher) -> None:  # noqa: ARG002
+                msg = "bad"
+                raise ValueError(msg)
 
-        dispatcher.register_middleware(Boom)
-        dispatcher.register_handler(Recorder(log, "handler"))
+        dispatcher.add_handler_middleware(catcher)
+        dispatcher.register_handler(Failing())
 
-        with pytest.raises(RuntimeError, match="боом"):
-            await dispatcher.trigger(make_event("new_message"))
-        assert log == []
+        await dispatcher.trigger(make_event("new_message"))
+
+        assert log == ["caught:bad"]
+
+    async def test_per_handler_middleware_runs_after_global_handler_middleware(
+        self, dispatcher: Dispatcher, log: list[str]
+    ) -> None:
+        async def global_mw(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            log.append("global-before")
+            await call_next()
+            log.append("global-after")
+
+        async def local_mw(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            log.append("local-before")
+            await call_next()
+            log.append("local-after")
+
+        dispatcher.add_handler_middleware(global_mw)
+        dispatcher.register_handler(Recorder(log, "handler", middlewares=(local_mw,)))
+
+        await dispatcher.trigger(make_event("new_message"))
+
+        assert log == [
+            "global-before",
+            "local-before",
+            "handler",
+            "local-after",
+            "global-after",
+        ]
+
+    async def test_per_handler_middleware_runs_on_direct_handle_call(
+        self, dispatcher: Dispatcher, log: list[str]
+    ) -> None:
+        async def local_mw(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            log.append("local-before")
+            await call_next()
+            log.append("local-after")
+
+        async def cb(bot: Any, event: Event) -> None:  # noqa: ANN401, ARG001
+            log.append("cb")
+
+        handler = HandlerBase(callback=cb, middlewares=(local_mw,))
+        await handler.handle(make_event("new_message"), dispatcher)
+
+        assert log == ["local-before", "cb", "local-after"]
+
+    async def test_context_exposes_event_bot_and_isolated_data(
+        self, dispatcher: Dispatcher, fake_bot: FakeBot
+    ) -> None:
+        observed: dict[str, dict[str, Any]] = {}
+
+        async def set_shared(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            assert ctx.bot is fake_bot
+            assert ctx.dispatcher is dispatcher
+            assert ctx.handler is None
+            ctx.data["shared"] = "from-event"
+            await call_next()
+
+        async def mutate_per_handler(
+            call_next: CallNext, event: Event, ctx: MiddlewareContext
+        ) -> None:  # noqa: ARG001
+            assert isinstance(ctx.handler, Recorder)
+            ctx.data["mine"] = ctx.handler.name
+            await asyncio.sleep(0.01)
+            observed[ctx.handler.name] = dict(ctx.data)
+            await call_next()
+
+        dispatcher.add_event_middleware(set_shared)
+        dispatcher.add_handler_middleware(mutate_per_handler)
+        dispatcher.register_handler(Recorder([], "first"))
+        dispatcher.register_handler(Recorder([], "second"))
+
+        await dispatcher.trigger(make_event("new_message"))
+
+        assert observed == {
+            "first": {"shared": "from-event", "mine": "first"},
+            "second": {"shared": "from-event", "mine": "second"},
+        }
 
 
 class TestPolling:

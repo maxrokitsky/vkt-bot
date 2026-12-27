@@ -16,13 +16,15 @@ from vkteams_client.types import (
     UnknownChatInfo,
 )
 
+from vkt_dispatcher import MiddlewareContext
+
 from vkt_bot.core.handlers.chats import (
     ChatInfoChangedHandler,
     ChatInfoRefreshHandler,
     ChatMembersJoinedHandler,
     ChatMembersLeftHandler,
-    CreateChatMiddleware,
 )
+from vkt_bot.core.middlewares import CreateChatMiddleware
 from vkt_bot.core.constants import THREADS_AUTOSUBSCRIBE_SETTING
 from vkt_bot.core.models import Chat, ChatMembership, ChatUser
 from vkt_bot.core.repositories.bot_settings import BotSettingsRepository
@@ -46,9 +48,18 @@ INVITE_LINK = "https://icq.com/chat/AoLLi9QjQqY9G2FMXzA"
 
 
 @pytest.fixture
-def middleware() -> CreateChatMiddleware:
-    """Middleware."""
-    return CreateChatMiddleware()
+def run_middleware(dispatcher: Dispatcher) -> Any:  # noqa: ANN401
+    """Прогнать событие через ``CreateChatMiddleware``."""
+    mw = CreateChatMiddleware()
+    ctx = MiddlewareContext(dispatcher=dispatcher, bot=dispatcher.bot)
+
+    async def _noop() -> None:
+        pass
+
+    async def _run(event: Any) -> None:  # noqa: ANN401
+        await mw(_noop, event, ctx)
+
+    return _run
 
 
 def bot_added_event(**overrides: Any) -> Any:  # noqa: ANN401
@@ -88,92 +99,90 @@ def group_info() -> GroupChatInfo:
 
 
 class TestCreateChatMiddleware:
-    """``CreateChatMiddleware.on_event``."""
+    """``CreateChatMiddleware``."""
 
     async def test_creates_chat_on_first_message(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         chat = await ChatRepository(session).get(CHAT_ID)
         assert chat.type is ChatType.GROUP
 
     async def test_stores_private_chat_type(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message_private"))
+        await run_middleware(make_event("new_message_private"))
 
         chat = await ChatRepository(session).get("1234567890")
         assert chat.type is ChatType.PRIVATE
 
     async def test_stores_title(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         chat = await ChatRepository(session).get(CHAT_ID)
         assert chat.title == "Тестовая группа"
 
     async def test_private_chat_has_no_title(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message_private"))
+        await run_middleware(make_event("new_message_private"))
 
         chat = await ChatRepository(session).get("1234567890")
         assert chat.title is None
 
     async def test_renamed_chat_gets_new_title(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
-        await middleware.on_event(
-            make_event("new_message", chat={"title": "Переименовали"})
-        )
+        await run_middleware(make_event("new_message"))
+        await run_middleware(make_event("new_message", chat={"title": "Переименовали"}))
 
         chat = await ChatRepository(session).get(CHAT_ID)
         assert chat.title == "Переименовали"
 
     async def test_existing_chat_is_not_duplicated(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
         await create_chat(session, CHAT_ID)
 
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         assert await table_count(session, Chat) == 1
 
     async def test_logs_first_event(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session_factory: object,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         with caplog.at_level("INFO", logger="vkt_bot"):
-            await middleware.on_event(make_event("new_message"))
+            await run_middleware(make_event("new_message"))
 
         assert "chat.registered" in caplog.text
 
     async def test_second_message_is_not_logged_as_first(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session_factory: object,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
         with caplog.at_level("INFO", logger="vkt_bot"):
-            await middleware.on_event(make_event("new_message", text="ещё"))
+            await run_middleware(make_event("new_message", text="ещё"))
 
         assert "chat.registered" not in caplog.text
 
@@ -184,53 +193,53 @@ class TestCreateChatMiddleware:
     async def test_other_events_are_ignored(
         self,
         fixture: str,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event(fixture))
+        await run_middleware(make_event(fixture))
         assert await table_count(session, Chat) == 0
 
     async def test_two_events_from_the_same_chat(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
-        await middleware.on_event(make_event("new_message", text="ещё"))
+        await run_middleware(make_event("new_message"))
+        await run_middleware(make_event("new_message", text="ещё"))
 
         assert await table_count(session, Chat) == 1
 
     async def test_message_fills_sender_name(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
         """Имя из ростера не приходит — добираем его из сообщений."""
         await create_chat_user(session, "1234567890")
 
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         user = await ChatUserRepository(session).get("1234567890")
         assert user.display_name == "Иван Иванов"
 
     async def test_message_does_not_create_a_user(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
         """Кто попадает в базу — решают хендлеры, а не поток сообщений."""
-        await middleware.on_event(make_event("new_message"))
+        await run_middleware(make_event("new_message"))
 
         assert await table_count(session, ChatUser) == 0
 
     async def test_message_from_bot_flags_the_sender(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
         await create_chat_user(session, "1011835311")
 
-        await middleware.on_event(
+        await run_middleware(
             make_event(
                 "new_message_from_bot",
                 **{"from": {"userId": "1011835311"}},
@@ -242,11 +251,11 @@ class TestCreateChatMiddleware:
 
     async def test_different_chats_are_both_created(
         self,
-        middleware: CreateChatMiddleware,
+        run_middleware: Any,  # noqa: ANN401
         session: AsyncSession,
     ) -> None:
-        await middleware.on_event(make_event("new_message"))
-        await middleware.on_event(make_event("new_message_private"))
+        await run_middleware(make_event("new_message"))
+        await run_middleware(make_event("new_message_private"))
 
         assert await table_count(session, Chat) == 2
 

@@ -9,7 +9,7 @@ from vkt_dispatcher.handlers import CommandHandler, MessageHandler
 
 from vkt_bot.app import dispatcher
 from vkt_bot.core.events import Actor, EventType, emit
-from vkt_bot.core.handlers.mixins import AdminRequiredMixin
+from vkt_bot.core.middlewares import admin_required
 from vkt_bot.core.models.event import EntityType
 from vkt_bot.core.repositories.thread import ThreadRepository
 from vkt_bot.core.threads import (
@@ -26,7 +26,7 @@ OFF_ARGS = frozenset({"off", "выкл", "0", "false", "no"})
 
 
 @dispatcher.register_handler
-class SubscribeThreadsHandler(AdminRequiredMixin, CommandHandler):
+class SubscribeThreadsHandler(CommandHandler):
     """/subscribethreads.
 
     Автоподписка включается сама, когда бота добавляют в чат. Команда нужна
@@ -35,6 +35,7 @@ class SubscribeThreadsHandler(AdminRequiredMixin, CommandHandler):
     """
 
     commands: ClassVar[list[str]] = ["subscribethreads"]
+    middlewares = (admin_required,)
     description = "/subscribethreads [off] - Подписать бота на обсуждения текущего чата"
 
     async def callback(self, bot: VKTeams, event: NewMessageEvent) -> None:

@@ -4,7 +4,6 @@ from vkteams_client import VKTeams
 from vkteams_client.types import (
     Bot,
     ChangedChatInfoEvent,
-    Event,
     LeftChatMembersEvent,
     NewChatMembersEvent,
     NewMessageEvent,
@@ -16,9 +15,7 @@ from vkt_dispatcher.handlers import (
     MessageHandler,
     NewChatMembersHandler,
 )
-from vkt_dispatcher.middleware import Middleware
 from vkt_bot.core.chatinfo import enrich_chat, enrich_members, refresh_from_message
-from vkt_bot.core.messages import record_incoming
 from vkt_bot.core.repositories.chat import ChatMembershipRepository, ChatRepository
 from vkt_bot.core.repositories.user import ChatUserRepository
 from vkt_bot.core.threads import autosubscribe_enabled, set_thread_autosubscribe
@@ -27,39 +24,6 @@ from vkt_bot.core.events import Actor, EventType, emit
 from vkt_bot.core.models.event import EntityType
 
 logger = structlog.get_logger("vkt_bot.handlers.chats")
-
-
-@dispatcher.register_middleware
-class CreateChatMiddleware(Middleware):
-    async def on_event(self, event: Event) -> None:
-        if not isinstance(event, NewMessageEvent):
-            return
-        async with async_session() as session:
-            chat_repository = ChatRepository(session)
-            known = await chat_repository.exists(event.payload.chat.chatId)
-            await chat_repository.upsert(event.payload.chat)
-            # Сообщения — самый частый источник имён.
-            await ChatUserRepository(session).update_profile(event.payload.sender)
-            # История сообщений пишется здесь же: другого источника у неё
-            # нет — прочитать переписку через Bot API нельзя.
-            await record_incoming(
-                session,
-                event.payload.chat.chatId,
-                event.payload.msgId,
-                sender=event.payload.sender,
-                text=event.payload.text,
-                ts=event.payload.timestamp,
-                parts=event.payload.parts,
-            )
-            if not known:
-                await emit(
-                    session,
-                    EventType.CHAT_REGISTERED,
-                    chat_id=event.payload.chat.chatId,
-                    entity=(EntityType.CHAT, event.payload.chat.chatId),
-                    payload={"title": event.payload.chat.title},
-                )
-            await session.commit()
 
 
 @dispatcher.register_handler
@@ -177,10 +141,10 @@ class ChatMembersLeftHandler(LeftChatMembersHandler):
 class ChatInfoRefreshHandler(MessageHandler):
     """Держит чат и отправителя обогащёнными.
 
-    Хендлер, а не middleware: ``Middleware.on_event`` получает только
-    событие, без ``bot``, и звать API оттуда пришлось бы через
-    глобальный ``vkt_bot.app.bot`` — то есть в тестах ходить в сеть.
-    Хендлеру клиент передаёт диспетчер, и в тестах это ``FakeBot``.
+    Хендлер, а не outer-middleware: при просроченном TTL здесь идут
+    сетевые запросы ``chats/getInfo``, и выполнять их параллельно с
+    остальными хендлерами в ``TaskGroup`` лучше, чем задерживать ответ
+    на команды.
 
     Поток сообщений — единственный регулярный повод: события о смене
     профиля API не присылает. К API при этом ходим не на каждое
