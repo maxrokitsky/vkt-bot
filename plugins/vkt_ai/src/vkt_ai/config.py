@@ -41,6 +41,8 @@ class AiSettings(BaseSettings):
     enabled: bool = False
     base_url: str = DEFAULT_BASE_URL
     api_key: str = ""
+    #: HTTP/HTTPS-прокси для запросов к провайдеру ИИ (пусто = напрямую).
+    http_proxy: str = ""
     model: str = "anthropic/claude-sonnet-5"
     #: Дешёвая модель для проактивного триажа. Пустая строка — основная ``model``.
     triage_model: str = ""
@@ -113,6 +115,7 @@ class RuntimeAiConfig:
     enabled: bool
     base_url: str
     api_key: str
+    http_proxy: str
     model: str
     triage_model: str
     memory_model: str
@@ -178,6 +181,7 @@ class RuntimeAiConfig:
 _SETTING_DESCRIPTIONS: dict[str, str] = {
     "base_url": "URL OpenAI-совместимого шлюза ИИ-агента",
     "api_key": "API-ключ шлюза ИИ-агента",
+    "http_proxy": "HTTP-прокси для запросов к провайдеру ИИ",
     "model": "Основная модель ИИ-агента",
     "triage_model": "Дешёвая модель для проактивного триажа",
     "memory_model": "Модель для обновления памяти",
@@ -292,6 +296,7 @@ async def load_ai_config(session: AsyncSession) -> RuntimeAiConfig:
         enabled=enabled,
         base_url=_str("base_url", env.base_url).strip() or env.base_url,
         api_key=_str("api_key", env.api_key),
+        http_proxy=_str("http_proxy", env.http_proxy).strip(),
         model=_str("model", env.model).strip(),
         triage_model=_str("triage_model", env.triage_model).strip(),
         memory_model=_str("memory_model", env.memory_model).strip(),

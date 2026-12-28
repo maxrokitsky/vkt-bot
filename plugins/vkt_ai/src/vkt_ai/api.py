@@ -175,6 +175,7 @@ def _settings_response(cfg: RuntimeAiConfig) -> AgentSettingsResponse:
         enabled=cfg.enabled,
         base_url=cfg.base_url,
         api_key_set=bool(cfg.api_key),
+        http_proxy=cfg.http_proxy,
         model=cfg.model,
         triage_model=cfg.triage_model,
         memory_model=cfg.memory_model,
@@ -260,20 +261,27 @@ async def test_connection_endpoint(
     cfg = await load_ai_config(session)
     base_url = (body.base_url or cfg.base_url).strip()
     model = (body.model or cfg.model).strip()
-    # Не отправляем сохранённый API-ключ на другой несохранённый адрес шлюза.
-    if not body.api_key and base_url.rstrip("/") != cfg.base_url.rstrip("/"):
+    http_proxy = (
+        body.http_proxy.strip() if body.http_proxy is not None else cfg.http_proxy
+    )
+    proxy_changed = body.http_proxy is not None and http_proxy != cfg.http_proxy
+    # Не отправляем сохранённый API-ключ на другой несохранённый адрес шлюза или прокси.
+    if not body.api_key and (
+        base_url.rstrip("/") != cfg.base_url.rstrip("/") or proxy_changed
+    ):
         return TestAiConnectionResponse(
             ok=False,
             model=model,
             latency_ms=0,
             reply=None,
-            error="При смене URL шлюза укажите API-ключ или сначала сохраните новый URL.",
+            error="При смене URL шлюза или прокси укажите API-ключ или сначала сохраните настройки.",
         )
     api_key = body.api_key.strip() if body.api_key else cfg.api_key
     ok, latency_ms, reply, error = await test_model_connection(
         base_url=base_url,
         api_key=api_key,
         model=model,
+        http_proxy=http_proxy,
     )
     return TestAiConnectionResponse(
         ok=ok,
@@ -295,6 +303,7 @@ async def list_models_endpoint(
     items, error = await fetch_available_models(
         base_url=cfg.base_url,
         api_key=cfg.api_key,
+        http_proxy=cfg.http_proxy,
         force_refresh=refresh,
     )
     return AiModelsResponse(

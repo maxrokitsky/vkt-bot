@@ -37,6 +37,7 @@ const form = reactive({
   enabled: false,
   base_url: '',
   api_key: '',
+  http_proxy: '',
   model: '',
   triage_model: '',
   memory_model: '',
@@ -105,6 +106,7 @@ function syncFromServer(val: AgentSettingsResponse) {
   form.enabled = val.enabled
   form.base_url = val.base_url
   form.api_key = ''
+  form.http_proxy = val.http_proxy
   form.model = val.model
   form.triage_model = val.triage_model
   form.memory_model = val.memory_model
@@ -155,6 +157,7 @@ const dirty = computed(() => {
   return (
     form.api_key.trim().length > 0 ||
     form.base_url.trim() !== s.base_url ||
+    form.http_proxy.trim() !== s.http_proxy ||
     form.model.trim() !== s.model ||
     form.triage_model.trim() !== s.triage_model ||
     form.memory_model.trim() !== s.memory_model ||
@@ -251,6 +254,7 @@ function testConnection() {
     body: {
       base_url: form.base_url.trim() || undefined,
       api_key: form.api_key.trim() || undefined,
+      http_proxy: form.http_proxy.trim(),
       model: form.model.trim() || undefined,
     },
   })
@@ -263,6 +267,7 @@ function save() {
       enabled: form.enabled,
       base_url: form.base_url.trim(),
       api_key: newKey.length > 0 ? newKey : undefined,
+      http_proxy: form.http_proxy.trim(),
       model: form.model.trim(),
       triage_model: form.triage_model.trim(),
       memory_model: form.memory_model.trim(),
@@ -377,6 +382,17 @@ function reset() {
             type="password"
             autocomplete="new-password"
             :placeholder="settings?.api_key_set ? '•••••••• (задан)' : 'sk-...'"
+            class="max-w-md font-mono text-sm"
+          />
+        </FieldRow>
+
+        <FieldRow
+          label="HTTP-прокси"
+          description="Прокси для запросов к провайдеру (http:// или https://; пусто = напрямую)"
+        >
+          <Input
+            v-model="form.http_proxy"
+            placeholder="http://user:pass@proxy.example.com:8080"
             class="max-w-md font-mono text-sm"
           />
         </FieldRow>
