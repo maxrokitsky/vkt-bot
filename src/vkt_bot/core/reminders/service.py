@@ -6,7 +6,7 @@ import datetime
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from croniter import croniter
+from croniter import CroniterBadCronError, CroniterBadDateError, croniter
 
 from vkt_bot.config import get_settings
 from vkt_bot.core.events import Actor, EventType, emit
@@ -129,13 +129,26 @@ def validate_cron(expr: str, tz: ZoneInfo) -> str:
         msg = f"Некорректное cron-выражение: {cleaned!r}."
         raise ReminderError(msg)
 
-    base = datetime.datetime.now(tz).replace(second=0, microsecond=0)
-    it = croniter(cleaned, base)
-    first = it.get_next(datetime.datetime)
-    second = it.get_next(datetime.datetime)
-    if (second - first).total_seconds() < MIN_RECURRENCE_INTERVAL_SECONDS:
-        msg = "Повторяющееся напоминание не может срабатывать чаще одного раза в 15 минут."
-        raise ReminderError(msg)
+    base = datetime.datetime.now(tz).replace(minute=0, second=0, microsecond=0)
+    try:
+        it = croniter(cleaned, base)
+        prev = it.get_next(datetime.datetime)
+        # Проверяем серию соседних запусков (включая переход через час),
+        # чтобы расписания вроде ``0,20,21 * * * *`` не обходили лимит 15 минут.
+        for _ in range(24):
+            nxt = it.get_next(datetime.datetime)
+            if (nxt - prev).total_seconds() < MIN_RECURRENCE_INTERVAL_SECONDS:
+                msg = (
+                    "Повторяющееся напоминание не может срабатывать "
+                    "чаще одного раза в 15 минут."
+                )
+                raise ReminderError(msg)
+            prev = nxt
+    except ReminderError:
+        raise
+    except (CroniterBadDateError, CroniterBadCronError, ValueError) as exc:
+        msg = f"Некорректное расписание cron ({cleaned!r}): не удаётся вычислить дату запуска."
+        raise ReminderError(msg) from exc
     return cleaned
 
 
@@ -147,8 +160,14 @@ def next_occurrence(
 ) -> datetime.datetime:
     """Следующее время срабатывания cron-выражения в UTC (строго после ``after``)."""
     ref = ensure_utc(after or datetime.datetime.now(datetime.UTC)).astimezone(tz)
-    it = croniter(cron_expr, ref)
-    next_local: datetime.datetime = it.get_next(datetime.datetime)
+    try:
+        it = croniter(cron_expr, ref)
+        next_local: datetime.datetime = it.get_next(datetime.datetime)
+    except ReminderError:
+        raise
+    except (CroniterBadDateError, CroniterBadCronError, ValueError) as exc:
+        msg = f"Не удалось вычислить следующее срабатывание для cron {cron_expr!r}."
+        raise ReminderError(msg) from exc
     return ensure_utc(next_local)
 
 
@@ -317,12 +336,14 @@ async def update_reminder(
     reminder: Reminder,
     *,
     text: str | None = None,
+    clear_text: bool = False,
     remind_at: datetime.datetime | None = None,
     mention_user_ids: list[str] | None = None,
     mention_role_ids: list[str] | None = None,
     recurrence_cron: str | None = None,
     clear_recurrence: bool = False,
     recurrence_label: str | None = None,
+    clear_recurrence_label: bool = False,
     recurrence_end_at: datetime.datetime | None = None,
     clear_recurrence_end_at: bool = False,
     delivery_mode: ReminderDeliveryMode | None = None,
@@ -340,7 +361,9 @@ async def update_reminder(
 
     tz = await get_bot_timezone(session)
 
-    if text is not None:
+    if clear_text:
+        reminder.text = None
+    elif text is not None:
         cleaned_text = text.strip() or None
         if cleaned_text and len(cleaned_text) > MAX_TEXT_LENGTH:
             msg = f"Текст напоминания слишком длинный (максимум {MAX_TEXT_LENGTH} символов)."
@@ -359,7 +382,9 @@ async def update_reminder(
             reminder.recurrence_cron = None
             reminder.recurrence_label = None
 
-    if recurrence_label is not None and not clear_recurrence:
+    if clear_recurrence_label and not clear_recurrence:
+        reminder.recurrence_label = None
+    elif recurrence_label is not None and not clear_recurrence:
         reminder.recurrence_label = recurrence_label.strip()[:128] or None
 
     if remind_at is not None:
@@ -370,11 +395,13 @@ async def update_reminder(
     if clear_recurrence_end_at:
         reminder.recurrence_end_at = None
     elif recurrence_end_at is not None:
-        end_at_utc = ensure_utc(recurrence_end_at)
-        if end_at_utc <= ensure_utc(reminder.remind_at):
-            msg = "Дата окончания повторов должна быть позже ближайшего срабатывания."
-            raise ReminderError(msg)
-        reminder.recurrence_end_at = end_at_utc
+        reminder.recurrence_end_at = ensure_utc(recurrence_end_at)
+
+    if reminder.recurrence_end_at is not None and ensure_utc(
+        reminder.recurrence_end_at
+    ) <= ensure_utc(reminder.remind_at):
+        msg = "Дата окончания повторов должна быть позже ближайшего срабатывания."
+        raise ReminderError(msg)
 
     if mention_user_ids is not None:
         users = _dedupe_strs(mention_user_ids)

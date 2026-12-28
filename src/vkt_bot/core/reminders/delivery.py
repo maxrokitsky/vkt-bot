@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import datetime
 import html
@@ -107,9 +108,7 @@ async def resolve_mention_user_ids(
             m_stmt = sa.select(ChatMembership.user_id).where(
                 ChatMembership.chat_id == scope_chat_id
             )
-            members = set((await session.scalars(m_stmt)).all())
-            if members:
-                member_ids = members
+            member_ids = set((await session.scalars(m_stmt)).all())
 
         for uid in role_user_ids:
             if member_ids is not None and uid not in member_ids:
@@ -178,25 +177,31 @@ async def _send_message(
     is_html: bool = False,
 ) -> tuple[str | None, str | None]:
     """Отправить сообщение в чат. Возвращает ``(msg_id, error_reason)``."""
-    if is_html:
-        resp = await bot.send_text(chat_id=chat_id, text=text, parse_mode="HTML")
+    try:
+        if is_html:
+            resp = await bot.send_text(chat_id=chat_id, text=text, parse_mode="HTML")
+            if resp is not None and resp.ok:
+                return resp.msgId, None
+            # Фолбэк на plain text, если разметка не принята API.
+            plain = html.unescape(text)
+            fallback = await bot.send_text(chat_id=chat_id, text=plain)
+            if fallback is not None and fallback.ok:
+                return fallback.msgId, None
+            reason = getattr(fallback, "description", None) or getattr(
+                resp, "description", None
+            )
+            return None, reason or "send_text failed"
+
+        resp = await bot.send_text(chat_id=chat_id, text=text)
         if resp is not None and resp.ok:
             return resp.msgId, None
-        # Фолбэк на plain text, если разметка не принята API.
-        plain = html.unescape(text)
-        fallback = await bot.send_text(chat_id=chat_id, text=plain)
-        if fallback is not None and fallback.ok:
-            return fallback.msgId, None
-        reason = getattr(fallback, "description", None) or getattr(
-            resp, "description", None
-        )
-        return None, reason or "send_text failed"
-
-    resp = await bot.send_text(chat_id=chat_id, text=text)
-    if resp is not None and resp.ok:
-        return resp.msgId, None
-    reason = getattr(resp, "description", None) or "send_text failed"
-    return None, reason
+        reason = getattr(resp, "description", None) or "send_text failed"
+        return None, reason
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        logger.warning("reminder.send_exception", chat_id=chat_id, exc_info=True)
+        return None, f"{type(exc).__name__}: {exc}"
 
 
 async def deliver_reminder(bot: VKTeams, reminder_id: int) -> None:
@@ -207,7 +212,7 @@ async def deliver_reminder(bot: VKTeams, reminder_id: int) -> None:
         if reminder is None:
             logger.warning("reminder.not_found", reminder_id=reminder_id)
             return
-        if reminder.status not in (ReminderStatus.PROCESSING, ReminderStatus.PENDING):
+        if reminder.status != ReminderStatus.PROCESSING:
             logger.info(
                 "reminder.skip_status",
                 reminder_id=reminder_id,
@@ -215,6 +220,9 @@ async def deliver_reminder(bot: VKTeams, reminder_id: int) -> None:
             )
             return
 
+        expected_claimed_at = (
+            ensure_utc(reminder.claimed_at) if reminder.claimed_at else None
+        )
         mentions = await resolve_mention_user_ids(session, reminder)
         source_link = await _source_message_link(session, reminder)
 
@@ -257,6 +265,21 @@ async def deliver_reminder(bot: VKTeams, reminder_id: int) -> None:
         repo = ReminderRepository(session)
         reminder = await repo.get_or_none(reminder_id)
         if reminder is None:
+            return
+        current_claimed_at = (
+            ensure_utc(reminder.claimed_at) if reminder.claimed_at else None
+        )
+        if (
+            reminder.status != ReminderStatus.PROCESSING
+            or current_claimed_at != expected_claimed_at
+        ):
+            # Запись успели отменить, поставить на паузу или перезахватить —
+            # не перезаписываем её статус.
+            logger.info(
+                "reminder.claim_lost",
+                reminder_id=reminder_id,
+                status=reminder.status.value,
+            )
             return
 
         now = datetime.datetime.now(datetime.UTC)

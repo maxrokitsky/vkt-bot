@@ -37,6 +37,10 @@ const { data: startMessage, isPending: startPending } = useQuery(
   getBotSettingApiBotSettingsKeyGetOptions({ path: { key: START_MESSAGE } }),
 )
 
+const { data: timezoneSetting } = useQuery(
+  getBotSettingApiBotSettingsKeyGetOptions({ path: { key: DEFAULT_TIMEZONE } }),
+)
+
 const { data: allSettings, isPending: allPending } = useQuery(
   listBotSettingsApiBotSettingsGetOptions(),
 )
@@ -65,7 +69,7 @@ const timezoneDraft = ref<string | null>(null)
 const timezoneValue = computed(() => {
   if (timezoneDraft.value !== null) return timezoneDraft.value
   const row = allSettings.value?.find((setting) => setting.key === DEFAULT_TIMEZONE)
-  return row?.value || 'Europe/Moscow'
+  return row?.value || timezoneSetting.value?.value || 'Europe/Moscow'
 })
 
 const otherSettings = computed(() =>
@@ -84,10 +88,18 @@ const update = useMutation({
     queryClient.invalidateQueries({
       queryKey: getBotSettingApiBotSettingsKeyGetQueryKey({ path: { key: variables.path.key } }),
     })
-    draft.value = null
+    if (variables.path.key === START_MESSAGE) {
+      draft.value = null
+    }
     toast.success('Сохранено')
   },
-  onError: () => toast.error('Не удалось сохранить'),
+  onError: (err: unknown) => {
+    const detail =
+      typeof err === 'object' && err !== null && 'detail' in err
+        ? String((err as { detail?: unknown }).detail ?? '')
+        : ''
+    toast.error(detail || 'Не удалось сохранить')
+  },
 })
 
 function saveStartMessage() {

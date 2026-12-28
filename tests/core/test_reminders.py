@@ -46,6 +46,10 @@ def test_validate_cron_valid_and_interval_guard() -> None:
         validate_cron("* * * * *", tz)
     with pytest.raises(ReminderError, match="15 минут"):
         validate_cron("*/5 * * * *", tz)
+    with pytest.raises(ReminderError, match="15 минут"):
+        validate_cron("0,20,21 * * * *", tz)
+    with pytest.raises(ReminderError, match="дату запуска"):
+        validate_cron("0 0 31 2 *", tz)
     with pytest.raises(ReminderError, match="5 полей"):
         validate_cron("0 10 * *", tz)
     with pytest.raises(ReminderError, match="Некорректное"):
@@ -305,6 +309,92 @@ async def test_retry_failed_reminder(session: AsyncSession) -> None:
     assert retried.status == ReminderStatus.PENDING
     assert retried.attempts == 0
     assert retried.error is None
+
+
+async def test_resolve_mentions_empty_group_excludes_outsiders(
+    session: AsyncSession,
+) -> None:
+    empty_chat = Chat(id="empty@chat.agent", type="group", title="Empty")
+    outsider = ChatUser(id="outsider@example.com", first_name="Чужой")
+    role = Role(name="ops")
+    session.add_all([empty_chat, outsider, role])
+    await session.flush()
+    session.add(RoleAssignment(role_id=role.id, user_id=outsider.id))
+    await session.flush()
+
+    future = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
+    rem = await create_reminder(
+        session,
+        chat_id=empty_chat.id,
+        created_by="admin@example.com",
+        text="Проверка",
+        remind_at=future,
+        mention_user_ids=[],
+        mention_role_ids=[str(role.id)],
+    )
+    assert await resolve_mention_user_ids(session, rem) == []
+
+
+async def test_update_reminder_rejects_remind_at_after_recurrence_end(
+    session: AsyncSession,
+) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+    rem = await create_reminder(
+        session,
+        chat_id="chat-1",
+        created_by="u1@example.com",
+        text="Тест",
+        remind_at=now + datetime.timedelta(hours=1),
+        recurrence_cron="0 10 * * *",
+        recurrence_end_at=now + datetime.timedelta(hours=2),
+    )
+    with pytest.raises(ReminderError, match="окончания повторов"):
+        await update_reminder(session, rem, remind_at=now + datetime.timedelta(hours=3))
+
+
+async def test_deliver_reminder_handles_send_exception_and_skips_pending(
+    session: AsyncSession,
+    fake_bot: Any,
+) -> None:
+    now = datetime.datetime.now(datetime.UTC)
+    pending_rem = Reminder(
+        chat_id="chat-p",
+        created_by="u1@example.com",
+        mention_user_ids=["u1@example.com"],
+        mention_role_ids=[],
+        text="Рано",
+        remind_at=now + datetime.timedelta(hours=1),
+        delivery_mode=ReminderDeliveryMode.DIRECT,
+        status=ReminderStatus.PENDING,
+    )
+    proc_rem = Reminder(
+        chat_id="chat-e",
+        created_by="u1@example.com",
+        mention_user_ids=["u1@example.com"],
+        mention_role_ids=[],
+        text="Сеть упала",
+        remind_at=now - datetime.timedelta(minutes=1),
+        delivery_mode=ReminderDeliveryMode.DIRECT,
+        status=ReminderStatus.PROCESSING,
+        claimed_at=now,
+    )
+    session.add_all([pending_rem, proc_rem])
+    await session.commit()
+
+    # PENDING не доставляется напрямую
+    await deliver_reminder(fake_bot, pending_rem.id)
+    assert fake_bot.texts == []
+
+    # Исключение send_text переводит в retry (PENDING + attempts=1 + error)
+    fake_bot.errors["send_text"] = TimeoutError("network timeout")
+    proc_id = proc_rem.id
+    await deliver_reminder(fake_bot, proc_id)
+    session.expire_all()
+    reloaded = await ReminderRepository(session).get_or_none(proc_id)
+    assert reloaded is not None
+    assert reloaded.status == ReminderStatus.PENDING
+    assert reloaded.attempts == 1
+    assert reloaded.error and "TimeoutError" in reloaded.error
 
 
 async def test_create_and_deliver_reminder_without_text(

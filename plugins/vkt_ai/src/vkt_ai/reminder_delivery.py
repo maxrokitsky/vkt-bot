@@ -36,6 +36,7 @@ from .prompts import (
     fence_safe,
 )
 from .repositories import AgentSessionRepository
+from .tasks import concurrency_limiter
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -152,12 +153,13 @@ async def render_reminder_with_ai(
     )
     await session.flush()
 
+    limiter = concurrency_limiter(config.max_concurrent)
     try:
-        async with asyncio.timeout(min(config.timeout_seconds, 30.0)):
+        async with limiter, asyncio.timeout(min(config.timeout_seconds, 30.0)):
             result = await agent.run(prompt)
-        usage = result.usage()
-        tokens_in = int(getattr(usage, "request_tokens", 0) or 0)
-        tokens_out = int(getattr(usage, "response_tokens", 0) or 0)
+        usage = result.usage
+        tokens_in = int(usage.input_tokens or 0)
+        tokens_out = int(usage.output_tokens or 0)
         await sessions_repo.finish(
             session_row.id,
             SessionStatus.DONE,

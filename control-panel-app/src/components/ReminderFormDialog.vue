@@ -63,21 +63,64 @@ const recurrenceEndLocal = ref('')
 const mentionUsersRaw = ref('')
 const selectedRoleIds = ref<string[]>([])
 
+const initialRemindAtLocal = ref('')
+const initialRecurrenceEndLocal = ref('')
+
 const isEdit = computed(() => Boolean(props.reminder?.id))
 
-function toLocalDatetimeInput(iso?: string | null): string {
+/** Отформатировать UTC ISO в `YYYY-MM-DDTHH:mm` в часовом поясе бота `tz`. */
+function isoToTzInput(iso: string | null | undefined, tz: string): string {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(d)
+    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00'
+    return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:${get('minute')}`
+  } catch {
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+}
+
+/** Перевести локальный ввод `YYYY-MM-DDTHH:mm` в поясе `tz` в UTC ISO-строку. */
+function tzInputToIso(value: string, tz: string): string | null {
+  const m = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/)
+  if (!m) return null
+  const [, y, mo, da, h, mi] = m.map(Number) as [number, number, number, number, number, number]
+  const targetUtcMs = Date.UTC(y, mo - 1, da, h, mi, 0, 0)
+  // Двухшаговое уточнение смещения пояса (корректно и на границах перехода на летнее время).
+  let guess = targetUtcMs
+  for (let i = 0; i < 2; i++) {
+    const rendered = isoToTzInput(new Date(guess).toISOString(), tz)
+    const rm = rendered.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/)
+    if (!rm) break
+    const [, ry, rmo, rda, rh, rmi] = rm.map(Number) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]
+    const renderedUtcMs = Date.UTC(ry, rmo - 1, rda, rh, rmi, 0, 0)
+    guess += targetUtcMs - renderedUtcMs
+  }
+  return new Date(guess).toISOString()
 }
 
 function defaultTomorrow10(): string {
-  const d = new Date()
-  d.setDate(d.getDate() + 1)
-  d.setHours(10, 0, 0, 0)
-  return toLocalDatetimeInput(d.toISOString())
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
+  const datePart = isoToTzInput(tomorrow.toISOString(), props.timezone).slice(0, 10)
+  return datePart ? `${datePart}T10:00` : ''
 }
 
 watch(
@@ -86,11 +129,17 @@ watch(
     if (!rem) return
     chatId.value = rem.chat_id ?? props.currentUserId
     text.value = rem.text ?? ''
-    remindAtLocal.value = rem.remind_at ? toLocalDatetimeInput(rem.remind_at) : defaultTomorrow10()
+    const nextRemindAt = rem.remind_at
+      ? isoToTzInput(rem.remind_at, props.timezone)
+      : defaultTomorrow10()
+    remindAtLocal.value = nextRemindAt
+    initialRemindAtLocal.value = nextRemindAt
     deliveryMode.value = rem.delivery_mode ?? 'agent'
     mentionUsersRaw.value = (rem.mention_user_ids ?? []).join(', ')
     selectedRoleIds.value = [...(rem.mention_role_ids ?? [])]
-    recurrenceEndLocal.value = toLocalDatetimeInput(rem.recurrence_end_at)
+    const nextEndAt = isoToTzInput(rem.recurrence_end_at, props.timezone)
+    recurrenceEndLocal.value = nextEndAt
+    initialRecurrenceEndLocal.value = nextEndAt
     if (rem.recurrence_cron) {
       const matched = RECURRENCE_PRESETS.find((p) => p.cron === rem.recurrence_cron)
       recurrencePreset.value = matched ? matched.id : 'custom'
@@ -111,7 +160,9 @@ watch(recurrencePreset, (preset) => {
   if (preset === 'none') {
     recurrenceCron.value = ''
     recurrenceLabel.value = ''
+    recurrenceEndLocal.value = ''
   } else if (preset !== 'custom') {
+    if (recurrenceCron.value === found.cron) return
     recurrenceCron.value = found.cron
     recurrenceLabel.value = found.label
   }
@@ -139,26 +190,37 @@ function submit() {
     .split(/[,\s]+/)
     .map((s) => s.trim())
     .filter(Boolean)
-  const remindAtIso = remindAtLocal.value ? new Date(remindAtLocal.value).toISOString() : null
-  const endAtIso = recurrenceEndLocal.value
-    ? new Date(recurrenceEndLocal.value).toISOString()
+  const isRecurring = recurrencePreset.value !== 'none'
+  const remindAtIso = remindAtLocal.value
+    ? tzInputToIso(remindAtLocal.value, props.timezone)
     : null
-  const cron = recurrencePreset.value === 'none' ? null : recurrenceCron.value.trim() || null
-  const label = recurrencePreset.value === 'none' ? null : recurrenceLabel.value.trim() || null
+  const endAtIso =
+    isRecurring && recurrenceEndLocal.value
+      ? tzInputToIso(recurrenceEndLocal.value, props.timezone)
+      : null
+  const cron = isRecurring ? recurrenceCron.value.trim() || null : null
+  const label = isRecurring ? recurrenceLabel.value.trim() || null : null
 
   if (isEdit.value && props.reminder?.id) {
-    emit('update', props.reminder.id, {
+    const payload: ReminderUpdateRequest = {
       text: text.value.trim(),
-      remind_at: remindAtIso,
       mention_user_ids: mentionUserIds,
       mention_role_ids: selectedRoleIds.value,
       recurrence_cron: cron,
-      clear_recurrence: recurrencePreset.value === 'none',
+      clear_recurrence: !isRecurring,
       recurrence_label: label,
-      recurrence_end_at: endAtIso,
-      clear_recurrence_end_at: !endAtIso,
       delivery_mode: deliveryMode.value,
-    })
+    }
+    if (remindAtLocal.value !== initialRemindAtLocal.value) {
+      payload.remind_at = remindAtIso
+    }
+    if (!isRecurring) {
+      payload.clear_recurrence_end_at = true
+    } else if (recurrenceEndLocal.value !== initialRecurrenceEndLocal.value) {
+      payload.recurrence_end_at = endAtIso
+      payload.clear_recurrence_end_at = !endAtIso
+    }
+    emit('update', props.reminder.id, payload)
     return
   }
 

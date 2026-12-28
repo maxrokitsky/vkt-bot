@@ -339,17 +339,22 @@ async def update_reminder(
             detail="Not enough permissions to edit this reminder",
         )
 
+    fields_set = data.model_fields_set
     try:
         row = await update_reminder_service(
             session,
             row,
             text=data.text,
+            clear_text=("text" in fields_set and data.text is None),
             remind_at=data.remind_at,
             mention_user_ids=data.mention_user_ids,
             mention_role_ids=data.mention_role_ids,
             recurrence_cron=data.recurrence_cron,
             clear_recurrence=data.clear_recurrence,
             recurrence_label=data.recurrence_label,
+            clear_recurrence_label=(
+                "recurrence_label" in fields_set and data.recurrence_label is None
+            ),
             recurrence_end_at=data.recurrence_end_at,
             clear_recurrence_end_at=data.clear_recurrence_end_at,
             delivery_mode=data.delivery_mode,

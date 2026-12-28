@@ -60,12 +60,14 @@ def visibility_clause(user_id: str) -> sa.ColumnElement[bool]:
     """Условие видимости напоминания для обычного пользователя.
 
     Пользователь видит напоминания, которые создал сам или в которых
-    упомянут напрямую. ``json.dumps(user_id)`` ищет точное строковое
-    значение элемента внутри JSON-массива — работает и в PostgreSQL, и в SQLite.
+    упомянут напрямую. ``autoescape=True`` экранирует ``_`` и ``%`` в
+    ``user_id``, чтобы ``LIKE`` не работал как шаблон.
     """
     return sa.or_(
         Reminder.created_by == user_id,
-        sa.cast(Reminder.mention_user_ids, sa.String).contains(json.dumps(user_id)),
+        sa.cast(Reminder.mention_user_ids, sa.String).contains(
+            json.dumps(user_id), autoescape=True
+        ),
     )
 
 

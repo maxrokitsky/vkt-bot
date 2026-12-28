@@ -94,10 +94,49 @@ async def test_reminders_api_visibility_and_permissions(
     resp = await client.delete(f"/api/reminders/{rem_id}", headers=alice_headers)
     assert resp.status_code == 403
 
+    # Явный null очищает recurrence_label
+    resp = await client.patch(
+        f"/api/reminders/{rem_id}",
+        headers=alice_headers,
+        json={"recurrence_label": None},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["recurrence_label"] is None
+
+    # Символ '_' в user_id не должен работать как wildcard в LIKE
+    underscore_user = ChatUser(id="a_b@example.com", first_name="Подчёркивание")
+    other_user = ChatUser(id="axb@example.com", first_name="Другой")
+    session.add_all([underscore_user, other_user])
+    await session.commit()
+    resp = await client.post(
+        "/api/reminders",
+        headers=admin_headers,
+        json={
+            "chat_id": other_user.id,
+            "text": "Секрет для axb",
+            "remind_at": remind_at,
+            "mention_user_ids": [other_user.id],
+        },
+    )
+    assert resp.status_code == 201
+    resp = await client.get(
+        "/api/reminders", headers=make_auth_headers(underscore_user.id)
+    )
+    assert resp.status_code == 200
+    assert resp.json()["total"] == 0
+
+    # Некорректный IANA-пояс отклоняется в bot-settings
+    resp = await client.put(
+        "/api/bot-settings/default_timezone",
+        headers=admin_headers,
+        json={"value": "Europe/Mosco"},
+    )
+    assert resp.status_code == 400
+
     # Админ видит всё и может удалить
     resp = await client.get("/api/reminders", headers=admin_headers)
     assert resp.status_code == 200
-    assert resp.json()["total"] == 1
+    assert resp.json()["total"] == 2
 
     resp = await client.delete(f"/api/reminders/{rem_id}", headers=admin_headers)
     assert resp.status_code == 204
