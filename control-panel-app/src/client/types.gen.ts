@@ -163,6 +163,10 @@ export type AgentSettingsResponse = {
    */
   api_key_set: boolean
   /**
+   * Http Proxy
+   */
+  http_proxy: string
+  /**
    * Model
    */
   model: string
@@ -1785,6 +1789,10 @@ export type TestAiConnectionRequest = {
    */
   api_key?: string | null
   /**
+   * Http Proxy
+   */
+  http_proxy?: string | null
+  /**
    * Model
    */
   model?: string | null
@@ -1860,6 +1868,10 @@ export type UpdateAgentSettingsRequest = {
    * Api Key
    */
   api_key?: string | null
+  /**
+   * Http Proxy
+   */
+  http_proxy?: string | null
   /**
    * Model
    */

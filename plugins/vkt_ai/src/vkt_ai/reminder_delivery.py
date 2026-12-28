@@ -154,7 +154,10 @@ async def render_reminder_with_ai(
     )
     agent: Agent[None, str] = Agent(
         openai_compatible_model(
-            config.model, api_key=config.api_key, base_url=config.base_url
+            config.model,
+            api_key=config.api_key,
+            base_url=config.base_url,
+            http_proxy=config.http_proxy or None,
         ),
         instructions=REMINDER_DELIVERY_SYSTEM_PROMPT,
         model_settings=model_settings,

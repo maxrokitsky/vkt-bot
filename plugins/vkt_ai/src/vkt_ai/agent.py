@@ -42,6 +42,7 @@ def _cached_runner(
     model: str,
     api_key: str,
     base_url: str,
+    http_proxy: str,
     max_steps: int,
     timeout_seconds: float,
     custom_system_prompt: str,
@@ -56,7 +57,12 @@ def _cached_runner(
         model_settings["temperature"] = temperature
 
     return AgentRunner(
-        openai_compatible_model(model, api_key=api_key, base_url=base_url),
+        openai_compatible_model(
+            model,
+            api_key=api_key,
+            base_url=base_url,
+            http_proxy=http_proxy or None,
+        ),
         registry=registry,
         instructions=_build_instructions(custom_system_prompt),
         policy=Policy(auto_approve_mutations=True),
@@ -68,8 +74,15 @@ def _cached_runner(
 
 
 @functools.lru_cache(maxsize=16)
-def _cached_model(model: str, api_key: str, base_url: str) -> Model:
-    return openai_compatible_model(model, api_key=api_key, base_url=base_url)
+def _cached_model(
+    model: str, api_key: str, base_url: str, http_proxy: str = ""
+) -> Model:
+    return openai_compatible_model(
+        model,
+        api_key=api_key,
+        base_url=base_url,
+        http_proxy=http_proxy or None,
+    )
 
 
 def get_runner(
@@ -88,6 +101,7 @@ def get_runner(
             settings.model,
             settings.api_key,
             settings.base_url,
+            settings.http_proxy.strip(),
             settings.max_steps,
             settings.timeout_seconds,
             settings.custom_system_prompt,
@@ -103,6 +117,7 @@ def get_runner(
         config.model,
         config.api_key,
         config.base_url,
+        config.http_proxy,
         config.max_steps,
         config.timeout_seconds,
         config.custom_system_prompt,
@@ -117,8 +132,18 @@ def get_triage_model(config: RuntimeAiConfig | None = None) -> Model:
     if config is None:
         settings = get_ai_settings()
         model_name = settings.triage_model.strip() or settings.model
-        return _cached_model(model_name, settings.api_key, settings.base_url)
-    return _cached_model(config.effective_triage_model, config.api_key, config.base_url)
+        return _cached_model(
+            model_name,
+            settings.api_key,
+            settings.base_url,
+            settings.http_proxy.strip(),
+        )
+    return _cached_model(
+        config.effective_triage_model,
+        config.api_key,
+        config.base_url,
+        config.http_proxy,
+    )
 
 
 def get_memory_model(config: RuntimeAiConfig | None = None) -> Model:
@@ -130,8 +155,18 @@ def get_memory_model(config: RuntimeAiConfig | None = None) -> Model:
             or settings.triage_model.strip()
             or settings.model
         )
-        return _cached_model(model_name, settings.api_key, settings.base_url)
-    return _cached_model(config.effective_memory_model, config.api_key, config.base_url)
+        return _cached_model(
+            model_name,
+            settings.api_key,
+            settings.base_url,
+            settings.http_proxy.strip(),
+        )
+    return _cached_model(
+        config.effective_memory_model,
+        config.api_key,
+        config.base_url,
+        config.http_proxy,
+    )
 
 
 async def test_model_connection(
@@ -139,6 +174,7 @@ async def test_model_connection(
     base_url: str,
     api_key: str,
     model: str,
+    http_proxy: str = "",
     timeout: float = 20.0,
 ) -> tuple[bool, int, str | None, str | None]:
     """Проверить подключение к шлюзу и модели коротким пинг-запросом."""
@@ -147,7 +183,12 @@ async def test_model_connection(
         return False, 0, None, "Не заданы URL шлюза, API-ключ или модель."
     try:
         ping_agent: Agent[None, str] = Agent(
-            openai_compatible_model(model, api_key=api_key, base_url=base_url),
+            openai_compatible_model(
+                model,
+                api_key=api_key,
+                base_url=base_url,
+                http_proxy=http_proxy.strip() or None,
+            ),
             model_settings={"max_tokens": 16},
         )
         async with asyncio.timeout(timeout):
@@ -159,8 +200,8 @@ async def test_model_connection(
         return False, elapsed_ms, None, f"{type(exc).__name__}: {exc}"
 
 
-#: Кэш списка моделей шлюза: ``(base_url, key_hash) -> (expires_at, items)``.
-_models_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+#: Кэш списка моделей шлюза: ``(base_url, key_hash, proxy_hash) -> (expires_at, items)``.
+_models_cache: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]]]] = {}
 _MODELS_CACHE_TTL = 300.0
 
 
@@ -181,6 +222,7 @@ async def fetch_available_models(
     *,
     base_url: str,
     api_key: str,
+    http_proxy: str = "",
     force_refresh: bool = False,
     timeout: float = 15.0,
 ) -> tuple[list[dict[str, Any]], str | None]:
@@ -189,8 +231,10 @@ async def fetch_available_models(
     if not url:
         return [], "Не задан URL шлюза."
 
+    proxy = http_proxy.strip() or None
     key_hash = hashlib.sha256(api_key.encode()).hexdigest()[:16] if api_key else ""
-    cache_key = (url, key_hash)
+    proxy_hash = hashlib.sha256(proxy.encode()).hexdigest()[:16] if proxy else ""
+    cache_key = (url, key_hash, proxy_hash)
     now = time.monotonic()
     if not force_refresh and cache_key in _models_cache:
         expires_at, cached = _models_cache[cache_key]
@@ -205,7 +249,7 @@ async def fetch_available_models(
         client_timeout = aiohttp.ClientTimeout(total=timeout)
         async with (
             aiohttp.ClientSession(timeout=client_timeout) as http,
-            http.get(f"{url}/models", headers=headers) as resp,
+            http.get(f"{url}/models", headers=headers, proxy=proxy) as resp,
         ):
             if resp.status >= 400:
                 text = (await resp.text())[:200]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from urllib.parse import urlparse
 
+import httpx2
 import structlog
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.openai import OpenAIProvider
@@ -26,6 +27,7 @@ def openai_compatible_model(
     *,
     api_key: str,
     base_url: str = DEFAULT_BASE_URL,
+    http_proxy: str | None = None,
 ) -> OpenAIChatModel:
     """Модель у OpenAI-совместимого шлюза.
 
@@ -43,7 +45,20 @@ def openai_compatible_model(
             scheme=urlparse(base_url).scheme,
             host=urlparse(base_url).hostname,
         )
+    proxy = (http_proxy or "").strip() or None
+    http_client = (
+        httpx2.AsyncClient(
+            proxy=proxy,
+            timeout=httpx2.Timeout(timeout=600.0, connect=10.0),
+        )
+        if proxy
+        else None
+    )
     return OpenAIChatModel(
         model_name,
-        provider=OpenAIProvider(base_url=base_url, api_key=api_key),
+        provider=OpenAIProvider(
+            base_url=base_url,
+            api_key=api_key,
+            http_client=http_client,
+        ),
     )

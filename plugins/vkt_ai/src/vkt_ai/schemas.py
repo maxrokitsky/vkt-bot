@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import datetime
 import uuid
+from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from vkteams_client.enums import ChatType
 
@@ -111,12 +112,27 @@ class AgentStatusResponse(BaseModel):
     retention_days: int
 
 
+def _validate_http_proxy(value: str | None) -> str | None:
+    """Проверить формат URL HTTP/HTTPS-прокси (пустая строка отключает прокси)."""
+    if value is None:
+        return None
+    stripped = value.strip()
+    if not stripped:
+        return ""
+    parsed = urlparse(stripped)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        msg = "URL прокси должен начинаться с http:// или https:// и содержать хост"
+        raise ValueError(msg)
+    return stripped
+
+
 class AgentSettingsResponse(BaseModel):
     """Полные настройки ИИ-агента для веб-панели (без сырого API-ключа)."""
 
     enabled: bool
     base_url: str
     api_key_set: bool
+    http_proxy: str
     model: str
     triage_model: str
     memory_model: str
@@ -150,6 +166,7 @@ class UpdateAgentSettingsRequest(BaseModel):
     enabled: bool | None = None
     base_url: str | None = None
     api_key: str | None = None
+    http_proxy: str | None = None
     model: str | None = None
     triage_model: str | None = None
     memory_model: str | None = None
@@ -176,13 +193,24 @@ class UpdateAgentSettingsRequest(BaseModel):
     memory_max_chars: int | None = Field(default=None, ge=200, le=20_000)
     retention_days: int | None = Field(default=None, ge=0, le=365)
 
+    @field_validator("http_proxy")
+    @classmethod
+    def _check_http_proxy(cls, value: str | None) -> str | None:
+        return _validate_http_proxy(value)
+
 
 class TestAiConnectionRequest(BaseModel):
     """Опциональные переопределения для проверки подключения (если не заданы — берутся сохранённые)."""
 
     base_url: str | None = None
     api_key: str | None = None
+    http_proxy: str | None = None
     model: str | None = None
+
+    @field_validator("http_proxy")
+    @classmethod
+    def _check_http_proxy(cls, value: str | None) -> str | None:
+        return _validate_http_proxy(value)
 
 
 class TestAiConnectionResponse(BaseModel):

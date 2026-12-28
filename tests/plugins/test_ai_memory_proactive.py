@@ -311,6 +311,7 @@ class TestAiWebPanelApi:
                 "model": "openai/gpt-4.1",
                 "triage_model": "google/gemini-2.5-flash",
                 "api_key": "sk-secret-123",
+                "http_proxy": "http://proxy.local:8080",
                 "memory_update_interval": 5,
             },
         )
@@ -318,12 +319,32 @@ class TestAiWebPanelApi:
         body = resp.json()
         assert body["model"] == "openai/gpt-4.1"
         assert body["triage_model"] == "google/gemini-2.5-flash"
+        assert body["http_proxy"] == "http://proxy.local:8080"
         assert body["api_key_set"] is True
         assert "api_key" not in body
 
         cfg = await load_ai_config(session)
         assert cfg.api_key == "sk-secret-123"
+        assert cfg.http_proxy == "http://proxy.local:8080"
         assert cfg.model == "openai/gpt-4.1"
+
+        # Невалидная схема прокси отклоняется на уровне валидации.
+        bad_proxy = await client.put(
+            "/api/ai/settings",
+            headers=admin_headers,
+            json={"http_proxy": "ftp://proxy.local:21"},
+        )
+        assert bad_proxy.status_code == 422
+
+        # Очистка прокси пустой строкой отключает его.
+        cleared = await client.put(
+            "/api/ai/settings",
+            headers=admin_headers,
+            json={"http_proxy": ""},
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["http_proxy"] == ""
+        assert (await load_ai_config(session)).http_proxy == ""
 
         # Проверка новых полей: промпты, генерация, модели, память.
         resp2 = await client.put(
@@ -386,7 +407,10 @@ class TestAiWebPanelApi:
     ) -> None:
         from vkt_ai import api as api_module
 
+        received: list[dict[str, Any]] = []
+
         async def fake_test(**kwargs: Any) -> tuple[bool, int, str | None, str | None]:
+            received.append(kwargs)
             assert kwargs["model"] == "test-model"
             return True, 42, "ok", None
 
@@ -406,6 +430,30 @@ class TestAiWebPanelApi:
             "reply": "ok",
             "error": None,
         }
+        assert received[-1]["http_proxy"] == ""
+
+        # Смена прокси без передачи API-ключа не должна утекать сохранённым ключом.
+        blocked = await client.post(
+            "/api/ai/settings/test",
+            headers=admin_headers,
+            json={"http_proxy": "http://untrusted-proxy:8080"},
+        )
+        assert blocked.status_code == 200
+        assert blocked.json()["ok"] is False
+        assert "прокси" in (blocked.json()["error"] or "")
+
+        # С явно переданным API-ключом проверка с новым прокси выполняется.
+        allowed = await client.post(
+            "/api/ai/settings/test",
+            headers=admin_headers,
+            json={
+                "api_key": "sk-override",
+                "http_proxy": "http://proxy.local:8080",
+            },
+        )
+        assert allowed.status_code == 200
+        assert allowed.json()["ok"] is True
+        assert received[-1]["http_proxy"] == "http://proxy.local:8080"
 
     async def test_list_models_endpoint(
         self,
@@ -416,7 +464,10 @@ class TestAiWebPanelApi:
     ) -> None:
         from vkt_ai import api as api_module
 
+        received: list[dict[str, Any]] = []
+
         async def fake_fetch(**kwargs: Any) -> tuple[list[dict[str, Any]], str | None]:
+            received.append(kwargs)
             return [
                 {
                     "id": "google/gemini-2.5-flash",
@@ -430,11 +481,18 @@ class TestAiWebPanelApi:
         monkeypatch.setattr(api_module, "fetch_available_models", fake_fetch)
         admin_headers = make_auth_headers(superuser.id)
 
+        await client.put(
+            "/api/ai/settings",
+            headers=admin_headers,
+            json={"http_proxy": "http://models-proxy:3128"},
+        )
+
         resp = await client.get("/api/ai/models", headers=admin_headers)
         assert resp.status_code == 200
         body = resp.json()
         assert body["error"] is None
         assert body["items"][0]["id"] == "google/gemini-2.5-flash"
+        assert received[-1]["http_proxy"] == "http://models-proxy:3128"
 
     async def test_memories_and_proactive_endpoints(
         self,

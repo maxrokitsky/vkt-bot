@@ -24,6 +24,7 @@ TEST_ENV = {
     # включённого агента с машины разработчика.
     "AI_ENABLED": "false",
     "AI_API_KEY": "",
+    "AI_HTTP_PROXY": "",
     "AI_MODEL": "test/model",
     "AI_REPLY_ON_REPLY": "true",
     # Брокер выбирается по ``REDIS_URL``, и пустая строка означает
