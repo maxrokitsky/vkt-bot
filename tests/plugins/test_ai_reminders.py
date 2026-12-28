@@ -10,6 +10,7 @@ from vkt_agent import AgentActor, AgentDeps
 from vkt_bot.core.models.role import Role
 from vkt_bot.core.repositories.reminder import ReminderRepository
 from vkt_ai.prompts import build_prompt
+from vkt_ai.reminder_delivery import _is_truncated
 from vkt_ai.tools.reminders import cancel_reminder, create_reminder, list_reminders
 
 
@@ -97,3 +98,16 @@ async def test_ai_reminder_tools_create_list_cancel_and_roles(
 
     bad_delay = await create_reminder(ctx, delay_minutes=0)
     assert "не меньше 1 минуты" in bad_delay
+
+
+def test_is_truncated_detects_length_and_unclosed_mention() -> None:
+    ok_res = SimpleNamespace(
+        new_messages=lambda: [SimpleNamespace(finish_reason="stop")]
+    )
+    assert _is_truncated(ok_res, "⏰ @[user@example.com] Пора проверить") is False
+    assert _is_truncated(ok_res, "⏰ @[user@example") is True
+
+    len_res = SimpleNamespace(
+        new_messages=lambda: [SimpleNamespace(finish_reason="length")]
+    )
+    assert _is_truncated(len_res, "⏰ @[user@example.com] Пора") is True
