@@ -72,12 +72,15 @@ def install() -> None:
     декоратором ``@broker.task``, и без импорта воркер о них не узнает.
     """
     from vkt_bot.core.lifespans import register
+    from vkt_bot.core.reminders import register_delivery_renderer
 
     from . import handlers, jobs, models  # noqa: F401
     from .agent import configured
     from .events import install_events
+    from .reminder_delivery import render_reminder_with_ai
 
     install_events()
+    register_delivery_renderer(render_reminder_with_ai)
     register(lifespan)
 
     logger.info("plugin.installed", plugin="ai", configured=configured())

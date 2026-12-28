@@ -67,6 +67,7 @@ class EntityType(enum.StrEnum):
     WEBHOOK = "webhook"
     MESSAGE = "message"
     THREAD = "thread"
+    REMINDER = "reminder"
 
 
 def enum_column(enum_type: type[enum.Enum], length: int = 32) -> sa.Enum:

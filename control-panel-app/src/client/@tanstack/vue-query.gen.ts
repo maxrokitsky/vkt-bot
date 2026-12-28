@@ -13,11 +13,14 @@ import {
   addRoleManagerApiRolesRoleIdManagersPost,
   addRoleMemberApiRolesRoleIdMembersPost,
   assignRoleToUserApiChatUsersUserIdRolesRoleIdPost,
+  cancelReminderApiRemindersReminderIdCancelPost,
+  createReminderApiRemindersPost,
   createRoleApiRolesPost,
   createWebhookApiWebhooksPost,
   createWebhookGlWebhooksPost,
   deleteApiLogsApiApiLogsDelete,
   deleteChatMemoryApiAiMemoriesChatsChatIdDelete,
+  deleteReminderApiRemindersReminderIdDelete,
   deleteRoleApiRolesRoleIdDelete,
   deleteWebhookApiWebhooksWebhookIdDelete,
   deleteWebhookGlWebhooksWebhookIdDelete,
@@ -28,6 +31,7 @@ import {
   getCurrentUserInfoApiAuthMeGet,
   getEventApiEventsEventIdGet,
   getOverviewApiOverviewGet,
+  getReminderApiRemindersReminderIdGet,
   getRoleApiRolesRoleIdGet,
   getSessionApiAiSessionsSessionIdGet,
   getSettingsEndpointApiAiSettingsGet,
@@ -49,6 +53,7 @@ import {
   listMemoriesApiAiMemoriesGet,
   listModelsEndpointApiAiModelsGet,
   listProactiveChatsApiAiProactiveGet,
+  listRemindersApiRemindersGet,
   listRolesApiRolesGet,
   listSessionsApiAiSessionsGet,
   listToolsEndpointApiAiToolsGet,
@@ -56,10 +61,13 @@ import {
   listWebhooksGlWebhooksGet,
   loginApiAuthLoginPost,
   type Options,
+  pauseReminderApiRemindersReminderIdPausePost,
   regenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePost,
   removeRoleFromUserApiChatUsersUserIdRolesRoleIdDelete,
   removeRoleManagerApiRolesRoleIdManagersUserIdDelete,
   removeRoleMemberApiRolesRoleIdMembersUserIdDelete,
+  resumeReminderApiRemindersReminderIdResumePost,
+  retryReminderApiRemindersReminderIdRetryPost,
   rootGet,
   sendMessageApiChatsChatIdSendMessagePost,
   testConnectionEndpointApiAiSettingsTestPost,
@@ -69,6 +77,7 @@ import {
   updateChatUserApiChatUsersUserIdPatch,
   updateGlobalMemoryApiAiMemoriesGlobalPut,
   updateProactiveChatApiAiProactiveChatsChatIdPut,
+  updateReminderApiRemindersReminderIdPatch,
   updateRoleApiRolesRoleIdPatch,
   updateSettingsEndpointApiAiSettingsPut,
   updateToolEndpointApiAiToolsToolNamePut,
@@ -85,6 +94,12 @@ import type {
   AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostData,
   AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostError,
   AssignRoleToUserApiChatUsersUserIdRolesRoleIdPostResponse,
+  CancelReminderApiRemindersReminderIdCancelPostData,
+  CancelReminderApiRemindersReminderIdCancelPostError,
+  CancelReminderApiRemindersReminderIdCancelPostResponse,
+  CreateReminderApiRemindersPostData,
+  CreateReminderApiRemindersPostError,
+  CreateReminderApiRemindersPostResponse,
   CreateRoleApiRolesPostData,
   CreateRoleApiRolesPostError,
   CreateRoleApiRolesPostResponse,
@@ -99,6 +114,9 @@ import type {
   DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteData,
   DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteError,
   DeleteChatMemoryApiAiMemoriesChatsChatIdDeleteResponse,
+  DeleteReminderApiRemindersReminderIdDeleteData,
+  DeleteReminderApiRemindersReminderIdDeleteError,
+  DeleteReminderApiRemindersReminderIdDeleteResponse,
   DeleteRoleApiRolesRoleIdDeleteData,
   DeleteRoleApiRolesRoleIdDeleteError,
   DeleteRoleApiRolesRoleIdDeleteResponse,
@@ -128,6 +146,9 @@ import type {
   GetOverviewApiOverviewGetData,
   GetOverviewApiOverviewGetError,
   GetOverviewApiOverviewGetResponse,
+  GetReminderApiRemindersReminderIdGetData,
+  GetReminderApiRemindersReminderIdGetError,
+  GetReminderApiRemindersReminderIdGetResponse,
   GetRoleApiRolesRoleIdGetData,
   GetRoleApiRolesRoleIdGetError,
   GetRoleApiRolesRoleIdGetResponse,
@@ -182,6 +203,9 @@ import type {
   ListModelsEndpointApiAiModelsGetResponse,
   ListProactiveChatsApiAiProactiveGetData,
   ListProactiveChatsApiAiProactiveGetResponse,
+  ListRemindersApiRemindersGetData,
+  ListRemindersApiRemindersGetError,
+  ListRemindersApiRemindersGetResponse,
   ListRolesApiRolesGetData,
   ListRolesApiRolesGetError,
   ListRolesApiRolesGetResponse,
@@ -198,6 +222,9 @@ import type {
   LoginApiAuthLoginPostData,
   LoginApiAuthLoginPostError,
   LoginApiAuthLoginPostResponse,
+  PauseReminderApiRemindersReminderIdPausePostData,
+  PauseReminderApiRemindersReminderIdPausePostError,
+  PauseReminderApiRemindersReminderIdPausePostResponse,
   RegenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePostData,
   RegenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePostError,
   RegenerateWebhookApiKeyApiWebhooksWebhookIdRegeneratePostResponse,
@@ -210,6 +237,12 @@ import type {
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteData,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteError,
   RemoveRoleMemberApiRolesRoleIdMembersUserIdDeleteResponse,
+  ResumeReminderApiRemindersReminderIdResumePostData,
+  ResumeReminderApiRemindersReminderIdResumePostError,
+  ResumeReminderApiRemindersReminderIdResumePostResponse,
+  RetryReminderApiRemindersReminderIdRetryPostData,
+  RetryReminderApiRemindersReminderIdRetryPostError,
+  RetryReminderApiRemindersReminderIdRetryPostResponse,
   RootGetData,
   SendMessageApiChatsChatIdSendMessagePostData,
   SendMessageApiChatsChatIdSendMessagePostError,
@@ -234,6 +267,9 @@ import type {
   UpdateProactiveChatApiAiProactiveChatsChatIdPutData,
   UpdateProactiveChatApiAiProactiveChatsChatIdPutError,
   UpdateProactiveChatApiAiProactiveChatsChatIdPutResponse,
+  UpdateReminderApiRemindersReminderIdPatchData,
+  UpdateReminderApiRemindersReminderIdPatchError,
+  UpdateReminderApiRemindersReminderIdPatchResponse,
   UpdateRoleApiRolesRoleIdPatchData,
   UpdateRoleApiRolesRoleIdPatchError,
   UpdateRoleApiRolesRoleIdPatchResponse,
@@ -1572,6 +1608,269 @@ export const getOverviewApiOverviewGetOptions = (
     },
     queryKey: getOverviewApiOverviewGetQueryKey(options),
   })
+
+export const listRemindersApiRemindersGetQueryKey = (
+  options?: Options<ListRemindersApiRemindersGetData>,
+) => createQueryKey('listRemindersApiRemindersGet', options)
+
+/**
+ * List Reminders
+ *
+ * Список напоминаний (админам — все, пользователям — свои и с их упоминанием).
+ */
+export const listRemindersApiRemindersGetOptions = (
+  options?: Options<ListRemindersApiRemindersGetData>,
+) =>
+  queryOptions<
+    ListRemindersApiRemindersGetResponse,
+    ListRemindersApiRemindersGetError,
+    ListRemindersApiRemindersGetResponse,
+    ReturnType<typeof listRemindersApiRemindersGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await listRemindersApiRemindersGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: listRemindersApiRemindersGetQueryKey(options),
+  })
+
+/**
+ * Create Reminder
+ *
+ * Создать напоминание из веб-панели.
+ */
+export const createReminderApiRemindersPostMutation = (
+  options?: Partial<Options<CreateReminderApiRemindersPostData>>,
+): UseMutationOptions<
+  CreateReminderApiRemindersPostResponse,
+  CreateReminderApiRemindersPostError,
+  Options<CreateReminderApiRemindersPostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    CreateReminderApiRemindersPostResponse,
+    CreateReminderApiRemindersPostError,
+    Options<CreateReminderApiRemindersPostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await createReminderApiRemindersPost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Delete Reminder
+ *
+ * Удалить запись о напоминании (только администратор).
+ */
+export const deleteReminderApiRemindersReminderIdDeleteMutation = (
+  options?: Partial<Options<DeleteReminderApiRemindersReminderIdDeleteData>>,
+): UseMutationOptions<
+  DeleteReminderApiRemindersReminderIdDeleteResponse,
+  DeleteReminderApiRemindersReminderIdDeleteError,
+  Options<DeleteReminderApiRemindersReminderIdDeleteData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    DeleteReminderApiRemindersReminderIdDeleteResponse,
+    DeleteReminderApiRemindersReminderIdDeleteError,
+    Options<DeleteReminderApiRemindersReminderIdDeleteData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await deleteReminderApiRemindersReminderIdDelete({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+export const getReminderApiRemindersReminderIdGetQueryKey = (
+  options: Options<GetReminderApiRemindersReminderIdGetData>,
+) => createQueryKey('getReminderApiRemindersReminderIdGet', options)
+
+/**
+ * Get Reminder
+ *
+ * Подробная информация о напоминании.
+ */
+export const getReminderApiRemindersReminderIdGetOptions = (
+  options: Options<GetReminderApiRemindersReminderIdGetData>,
+) =>
+  queryOptions<
+    GetReminderApiRemindersReminderIdGetResponse,
+    GetReminderApiRemindersReminderIdGetError,
+    GetReminderApiRemindersReminderIdGetResponse,
+    ReturnType<typeof getReminderApiRemindersReminderIdGetQueryKey>
+  >({
+    queryFn: async ({ queryKey, signal }) => {
+      const { data } = await getReminderApiRemindersReminderIdGet({
+        ...options,
+        ...queryKey[0],
+        signal,
+        throwOnError: true,
+      })
+      return data
+    },
+    queryKey: getReminderApiRemindersReminderIdGetQueryKey(options),
+  })
+
+/**
+ * Update Reminder
+ *
+ * Изменить напоминание.
+ */
+export const updateReminderApiRemindersReminderIdPatchMutation = (
+  options?: Partial<Options<UpdateReminderApiRemindersReminderIdPatchData>>,
+): UseMutationOptions<
+  UpdateReminderApiRemindersReminderIdPatchResponse,
+  UpdateReminderApiRemindersReminderIdPatchError,
+  Options<UpdateReminderApiRemindersReminderIdPatchData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    UpdateReminderApiRemindersReminderIdPatchResponse,
+    UpdateReminderApiRemindersReminderIdPatchError,
+    Options<UpdateReminderApiRemindersReminderIdPatchData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await updateReminderApiRemindersReminderIdPatch({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Cancel Reminder
+ *
+ * Отменить напоминание.
+ */
+export const cancelReminderApiRemindersReminderIdCancelPostMutation = (
+  options?: Partial<Options<CancelReminderApiRemindersReminderIdCancelPostData>>,
+): UseMutationOptions<
+  CancelReminderApiRemindersReminderIdCancelPostResponse,
+  CancelReminderApiRemindersReminderIdCancelPostError,
+  Options<CancelReminderApiRemindersReminderIdCancelPostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    CancelReminderApiRemindersReminderIdCancelPostResponse,
+    CancelReminderApiRemindersReminderIdCancelPostError,
+    Options<CancelReminderApiRemindersReminderIdCancelPostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await cancelReminderApiRemindersReminderIdCancelPost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Pause Reminder
+ *
+ * Поставить напоминание на паузу.
+ */
+export const pauseReminderApiRemindersReminderIdPausePostMutation = (
+  options?: Partial<Options<PauseReminderApiRemindersReminderIdPausePostData>>,
+): UseMutationOptions<
+  PauseReminderApiRemindersReminderIdPausePostResponse,
+  PauseReminderApiRemindersReminderIdPausePostError,
+  Options<PauseReminderApiRemindersReminderIdPausePostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    PauseReminderApiRemindersReminderIdPausePostResponse,
+    PauseReminderApiRemindersReminderIdPausePostError,
+    Options<PauseReminderApiRemindersReminderIdPausePostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await pauseReminderApiRemindersReminderIdPausePost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Resume Reminder
+ *
+ * Возобновить напоминание с паузы.
+ */
+export const resumeReminderApiRemindersReminderIdResumePostMutation = (
+  options?: Partial<Options<ResumeReminderApiRemindersReminderIdResumePostData>>,
+): UseMutationOptions<
+  ResumeReminderApiRemindersReminderIdResumePostResponse,
+  ResumeReminderApiRemindersReminderIdResumePostError,
+  Options<ResumeReminderApiRemindersReminderIdResumePostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    ResumeReminderApiRemindersReminderIdResumePostResponse,
+    ResumeReminderApiRemindersReminderIdResumePostError,
+    Options<ResumeReminderApiRemindersReminderIdResumePostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await resumeReminderApiRemindersReminderIdResumePost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
+
+/**
+ * Retry Reminder
+ *
+ * Повторно отправить упавшее напоминание.
+ */
+export const retryReminderApiRemindersReminderIdRetryPostMutation = (
+  options?: Partial<Options<RetryReminderApiRemindersReminderIdRetryPostData>>,
+): UseMutationOptions<
+  RetryReminderApiRemindersReminderIdRetryPostResponse,
+  RetryReminderApiRemindersReminderIdRetryPostError,
+  Options<RetryReminderApiRemindersReminderIdRetryPostData>
+> => {
+  const mutationOptions: UseMutationOptions<
+    RetryReminderApiRemindersReminderIdRetryPostResponse,
+    RetryReminderApiRemindersReminderIdRetryPostError,
+    Options<RetryReminderApiRemindersReminderIdRetryPostData>
+  > = {
+    mutationFn: async (fnOptions) => {
+      const { data } = await retryReminderApiRemindersReminderIdRetryPost({
+        ...options,
+        ...fnOptions,
+        throwOnError: true,
+      })
+      return data
+    },
+  }
+  return mutationOptions
+}
 
 export const listWebhooksApiWebhooksGetQueryKey = (
   options?: Options<ListWebhooksApiWebhooksGetData>,

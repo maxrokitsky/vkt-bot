@@ -1308,6 +1308,316 @@ export type ProactiveChatResponse = {
 }
 
 /**
+ * ReminderCounts
+ */
+export type ReminderCounts = {
+  /**
+   * Pending
+   */
+  pending?: number
+  /**
+   * Processing
+   */
+  processing?: number
+  /**
+   * Paused
+   */
+  paused?: number
+  /**
+   * Sent
+   */
+  sent?: number
+  /**
+   * Failed
+   */
+  failed?: number
+  /**
+   * Cancelled
+   */
+  cancelled?: number
+  /**
+   * Total
+   */
+  total?: number
+}
+
+/**
+ * ReminderCreateRequest
+ */
+export type ReminderCreateRequest = {
+  /**
+   * Chat Id
+   */
+  chat_id: string
+  /**
+   * Text
+   */
+  text?: string | null
+  /**
+   * Remind At
+   */
+  remind_at?: string | null
+  /**
+   * Mention User Ids
+   */
+  mention_user_ids?: Array<string>
+  /**
+   * Mention Role Ids
+   */
+  mention_role_ids?: Array<string>
+  /**
+   * Context Summary
+   */
+  context_summary?: string | null
+  /**
+   * Recurrence Cron
+   */
+  recurrence_cron?: string | null
+  /**
+   * Recurrence Label
+   */
+  recurrence_label?: string | null
+  /**
+   * Recurrence End At
+   */
+  recurrence_end_at?: string | null
+  delivery_mode?: ReminderDeliveryMode
+}
+
+/**
+ * ReminderDeliveryMode
+ *
+ * Способ формирования текста напоминания при доставке.
+ */
+export type ReminderDeliveryMode = 'agent' | 'direct'
+
+/**
+ * ReminderListResponse
+ */
+export type ReminderListResponse = {
+  /**
+   * Items
+   */
+  items: Array<ReminderResponse>
+  /**
+   * Total
+   */
+  total: number
+  counts: ReminderCounts
+  /**
+   * Timezone
+   */
+  timezone: string
+}
+
+/**
+ * ReminderResponse
+ */
+export type ReminderResponse = {
+  /**
+   * Id
+   */
+  id: number
+  /**
+   * Chat Id
+   */
+  chat_id: string
+  /**
+   * Chat Title
+   */
+  chat_title: string
+  /**
+   * Parent Chat Id
+   */
+  parent_chat_id?: string | null
+  /**
+   * Source Msg Id
+   */
+  source_msg_id?: string | null
+  /**
+   * Created By
+   */
+  created_by: string
+  creator: ReminderUserRef
+  /**
+   * Mention User Ids
+   */
+  mention_user_ids: Array<string>
+  /**
+   * Mentions
+   */
+  mentions: Array<ReminderUserRef>
+  /**
+   * Mention Role Ids
+   */
+  mention_role_ids: Array<string>
+  /**
+   * Mention Roles
+   */
+  mention_roles: Array<ReminderRoleRef>
+  /**
+   * Text
+   */
+  text?: string | null
+  /**
+   * Context Summary
+   */
+  context_summary?: string | null
+  /**
+   * Remind At
+   */
+  remind_at: string
+  /**
+   * Recurrence Cron
+   */
+  recurrence_cron?: string | null
+  /**
+   * Recurrence Label
+   */
+  recurrence_label?: string | null
+  /**
+   * Recurrence End At
+   */
+  recurrence_end_at?: string | null
+  delivery_mode: ReminderDeliveryMode
+  status: ReminderStatus
+  /**
+   * Run Count
+   */
+  run_count: number
+  /**
+   * Attempts
+   */
+  attempts: number
+  /**
+   * Max Attempts
+   */
+  max_attempts: number
+  /**
+   * Last Sent At
+   */
+  last_sent_at?: string | null
+  /**
+   * Last Sent Msg Id
+   */
+  last_sent_msg_id?: string | null
+  /**
+   * Last Sent Text
+   */
+  last_sent_text?: string | null
+  /**
+   * Last Agent Session Id
+   */
+  last_agent_session_id?: string | null
+  /**
+   * Error
+   */
+  error?: string | null
+  /**
+   * Created At
+   */
+  created_at: string
+  /**
+   * Updated At
+   */
+  updated_at: string
+  /**
+   * Cancelled At
+   */
+  cancelled_at?: string | null
+  /**
+   * Cancelled By
+   */
+  cancelled_by?: string | null
+  /**
+   * Can Manage
+   */
+  can_manage?: boolean
+}
+
+/**
+ * ReminderRoleRef
+ */
+export type ReminderRoleRef = {
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Name
+   */
+  name: string
+}
+
+/**
+ * ReminderStatus
+ *
+ * Статус жизненного цикла напоминания.
+ */
+export type ReminderStatus = 'pending' | 'processing' | 'paused' | 'sent' | 'failed' | 'cancelled'
+
+/**
+ * ReminderUpdateRequest
+ */
+export type ReminderUpdateRequest = {
+  /**
+   * Text
+   */
+  text?: string | null
+  /**
+   * Remind At
+   */
+  remind_at?: string | null
+  /**
+   * Mention User Ids
+   */
+  mention_user_ids?: Array<string> | null
+  /**
+   * Mention Role Ids
+   */
+  mention_role_ids?: Array<string> | null
+  /**
+   * Recurrence Cron
+   */
+  recurrence_cron?: string | null
+  /**
+   * Clear Recurrence
+   */
+  clear_recurrence?: boolean
+  /**
+   * Recurrence Label
+   */
+  recurrence_label?: string | null
+  /**
+   * Recurrence End At
+   */
+  recurrence_end_at?: string | null
+  /**
+   * Clear Recurrence End At
+   */
+  clear_recurrence_end_at?: boolean
+  delivery_mode?: ReminderDeliveryMode | null
+}
+
+/**
+ * ReminderUserRef
+ */
+export type ReminderUserRef = {
+  /**
+   * Id
+   */
+  id: string
+  /**
+   * Display Name
+   */
+  display_name: string
+  /**
+   * Photo Url
+   */
+  photo_url?: string | null
+}
+
+/**
  * RoleCreate
  */
 export type RoleCreate = {
@@ -3281,6 +3591,317 @@ export type GetOverviewApiOverviewGetResponses = {
 
 export type GetOverviewApiOverviewGetResponse =
   GetOverviewApiOverviewGetResponses[keyof GetOverviewApiOverviewGetResponses]
+
+export type ListRemindersApiRemindersGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Status
+     */
+    status?: ReminderStatus | null
+    /**
+     * Chat Id
+     */
+    chat_id?: string | null
+    /**
+     * Created By
+     */
+    created_by?: string | null
+    /**
+     * Search
+     */
+    search?: string | null
+    /**
+     * From Dt
+     */
+    from_dt?: string | null
+    /**
+     * To Dt
+     */
+    to_dt?: string | null
+    /**
+     * Skip
+     */
+    skip?: number
+    /**
+     * Limit
+     */
+    limit?: number
+  }
+  url: '/api/reminders'
+}
+
+export type ListRemindersApiRemindersGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ListRemindersApiRemindersGetError =
+  ListRemindersApiRemindersGetErrors[keyof ListRemindersApiRemindersGetErrors]
+
+export type ListRemindersApiRemindersGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderListResponse
+}
+
+export type ListRemindersApiRemindersGetResponse =
+  ListRemindersApiRemindersGetResponses[keyof ListRemindersApiRemindersGetResponses]
+
+export type CreateReminderApiRemindersPostData = {
+  body: ReminderCreateRequest
+  path?: never
+  query?: never
+  url: '/api/reminders'
+}
+
+export type CreateReminderApiRemindersPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type CreateReminderApiRemindersPostError =
+  CreateReminderApiRemindersPostErrors[keyof CreateReminderApiRemindersPostErrors]
+
+export type CreateReminderApiRemindersPostResponses = {
+  /**
+   * Successful Response
+   */
+  201: ReminderResponse
+}
+
+export type CreateReminderApiRemindersPostResponse =
+  CreateReminderApiRemindersPostResponses[keyof CreateReminderApiRemindersPostResponses]
+
+export type DeleteReminderApiRemindersReminderIdDeleteData = {
+  body?: never
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}'
+}
+
+export type DeleteReminderApiRemindersReminderIdDeleteErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type DeleteReminderApiRemindersReminderIdDeleteError =
+  DeleteReminderApiRemindersReminderIdDeleteErrors[keyof DeleteReminderApiRemindersReminderIdDeleteErrors]
+
+export type DeleteReminderApiRemindersReminderIdDeleteResponses = {
+  /**
+   * Successful Response
+   */
+  204: void
+}
+
+export type DeleteReminderApiRemindersReminderIdDeleteResponse =
+  DeleteReminderApiRemindersReminderIdDeleteResponses[keyof DeleteReminderApiRemindersReminderIdDeleteResponses]
+
+export type GetReminderApiRemindersReminderIdGetData = {
+  body?: never
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}'
+}
+
+export type GetReminderApiRemindersReminderIdGetErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type GetReminderApiRemindersReminderIdGetError =
+  GetReminderApiRemindersReminderIdGetErrors[keyof GetReminderApiRemindersReminderIdGetErrors]
+
+export type GetReminderApiRemindersReminderIdGetResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderResponse
+}
+
+export type GetReminderApiRemindersReminderIdGetResponse =
+  GetReminderApiRemindersReminderIdGetResponses[keyof GetReminderApiRemindersReminderIdGetResponses]
+
+export type UpdateReminderApiRemindersReminderIdPatchData = {
+  body: ReminderUpdateRequest
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}'
+}
+
+export type UpdateReminderApiRemindersReminderIdPatchErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type UpdateReminderApiRemindersReminderIdPatchError =
+  UpdateReminderApiRemindersReminderIdPatchErrors[keyof UpdateReminderApiRemindersReminderIdPatchErrors]
+
+export type UpdateReminderApiRemindersReminderIdPatchResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderResponse
+}
+
+export type UpdateReminderApiRemindersReminderIdPatchResponse =
+  UpdateReminderApiRemindersReminderIdPatchResponses[keyof UpdateReminderApiRemindersReminderIdPatchResponses]
+
+export type CancelReminderApiRemindersReminderIdCancelPostData = {
+  body?: never
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}/cancel'
+}
+
+export type CancelReminderApiRemindersReminderIdCancelPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type CancelReminderApiRemindersReminderIdCancelPostError =
+  CancelReminderApiRemindersReminderIdCancelPostErrors[keyof CancelReminderApiRemindersReminderIdCancelPostErrors]
+
+export type CancelReminderApiRemindersReminderIdCancelPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderResponse
+}
+
+export type CancelReminderApiRemindersReminderIdCancelPostResponse =
+  CancelReminderApiRemindersReminderIdCancelPostResponses[keyof CancelReminderApiRemindersReminderIdCancelPostResponses]
+
+export type PauseReminderApiRemindersReminderIdPausePostData = {
+  body?: never
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}/pause'
+}
+
+export type PauseReminderApiRemindersReminderIdPausePostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type PauseReminderApiRemindersReminderIdPausePostError =
+  PauseReminderApiRemindersReminderIdPausePostErrors[keyof PauseReminderApiRemindersReminderIdPausePostErrors]
+
+export type PauseReminderApiRemindersReminderIdPausePostResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderResponse
+}
+
+export type PauseReminderApiRemindersReminderIdPausePostResponse =
+  PauseReminderApiRemindersReminderIdPausePostResponses[keyof PauseReminderApiRemindersReminderIdPausePostResponses]
+
+export type ResumeReminderApiRemindersReminderIdResumePostData = {
+  body?: never
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}/resume'
+}
+
+export type ResumeReminderApiRemindersReminderIdResumePostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ResumeReminderApiRemindersReminderIdResumePostError =
+  ResumeReminderApiRemindersReminderIdResumePostErrors[keyof ResumeReminderApiRemindersReminderIdResumePostErrors]
+
+export type ResumeReminderApiRemindersReminderIdResumePostResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderResponse
+}
+
+export type ResumeReminderApiRemindersReminderIdResumePostResponse =
+  ResumeReminderApiRemindersReminderIdResumePostResponses[keyof ResumeReminderApiRemindersReminderIdResumePostResponses]
+
+export type RetryReminderApiRemindersReminderIdRetryPostData = {
+  body?: never
+  path: {
+    /**
+     * Reminder Id
+     */
+    reminder_id: number
+  }
+  query?: never
+  url: '/api/reminders/{reminder_id}/retry'
+}
+
+export type RetryReminderApiRemindersReminderIdRetryPostErrors = {
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type RetryReminderApiRemindersReminderIdRetryPostError =
+  RetryReminderApiRemindersReminderIdRetryPostErrors[keyof RetryReminderApiRemindersReminderIdRetryPostErrors]
+
+export type RetryReminderApiRemindersReminderIdRetryPostResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReminderResponse
+}
+
+export type RetryReminderApiRemindersReminderIdRetryPostResponse =
+  RetryReminderApiRemindersReminderIdRetryPostResponses[keyof RetryReminderApiRemindersReminderIdRetryPostResponses]
 
 export type ListWebhooksApiWebhooksGetData = {
   body?: never

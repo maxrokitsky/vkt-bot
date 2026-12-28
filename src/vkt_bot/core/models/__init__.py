@@ -12,6 +12,7 @@ from .login_history import LoginHistory
 from .login_token import LoginToken
 from .menu_session import MenuSession
 from .message import Message
+from .reminder import Reminder, ReminderDeliveryMode, ReminderStatus
 from .role import Role, RoleAssignment, RoleManager
 from .thread import Thread
 from .user import ChatUser
@@ -35,6 +36,9 @@ __all__ = (
     "LoginHistory",
     "MenuSession",
     "Message",
+    "Reminder",
+    "ReminderDeliveryMode",
+    "ReminderStatus",
     "Thread",
     "Webhook",
 )

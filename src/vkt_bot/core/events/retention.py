@@ -106,6 +106,17 @@ async def purge_once() -> None:
             logger.info("menu_sessions.purged", removed=removed)
     except Exception:
         logger.exception("menu_sessions.purge_failed")
+    try:
+        from vkt_bot.core.repositories.reminder import ReminderRepository
+
+        rem_days = settings.reminders_retention_days
+        async with async_session() as session:
+            removed = await ReminderRepository(session).purge_old(rem_days)
+            await session.commit()
+        if removed:
+            logger.info("reminders.purged", removed=removed, older_than_days=rem_days)
+    except Exception:
+        logger.exception("reminders.purge_failed")
 
 
 async def run_retention_loop(interval: int = INTERVAL_SECONDS) -> None:

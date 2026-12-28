@@ -40,6 +40,11 @@ class VktSettings(BaseSettings):
     messages_max_per_chat: int = 10_000
     #: Сколько дней хранить сырые логи запросов к VK Teams API. ``0`` выключает чистку.
     api_logs_retention_days: int = 7
+    #: Сколько дней хранить завершённые/отменённые напоминания. ``0`` выключает чистку.
+    reminders_retention_days: int = 90
+    #: Единый часовой пояс бота (IANA, например ``Europe/Moscow``).
+    #: Может быть переопределён в таблице ``bot_settings`` ключом ``default_timezone``.
+    default_timezone: str = "Europe/Moscow"
 
     #: Redis под очередь задач. Пусто — задачи исполняются в процессе
     #: бота, как раньше: локальная разработка и тесты не должны требовать

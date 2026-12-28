@@ -68,6 +68,14 @@ class EventType(enum.StrEnum):
     CHAT_USER_UPDATED = "chat_user.updated"
     SETTINGS_CHANGED = "settings.changed"
 
+    REMINDER_CREATED = "reminder.created"
+    REMINDER_UPDATED = "reminder.updated"
+    REMINDER_SENT = "reminder.sent"
+    REMINDER_FAILED = "reminder.failed"
+    REMINDER_CANCELLED = "reminder.cancelled"
+    REMINDER_PAUSED = "reminder.paused"
+    REMINDER_RESUMED = "reminder.resumed"
+
 
 @dataclasses.dataclass(frozen=True, slots=True)
 class EventSpec:
@@ -354,6 +362,57 @@ CORE_EVENTS = (
         title="Настройка изменена",
         template="{actor} изменил настройку {key} на «{value}»",
         source=EventSource.PANEL,
+    ),
+    # --- напоминания ---
+    EventSpec(
+        type=EventType.REMINDER_CREATED,
+        title="Напоминание создано",
+        template="{actor} создал напоминание #{entity_id} на {remind_at}",
+        source=EventSource.BOT,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.REMINDER_UPDATED,
+        title="Напоминание изменено",
+        template="{actor} изменил напоминание #{entity_id}",
+        source=EventSource.PANEL,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.REMINDER_SENT,
+        title="Напоминание отправлено",
+        template="Напоминание #{entity_id} доставлено в чат",
+        source=EventSource.SYSTEM,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.REMINDER_FAILED,
+        title="Напоминание не доставлено",
+        template="Напоминание #{entity_id} не доставлено: {reason}",
+        source=EventSource.SYSTEM,
+        severity=EventSeverity.ERROR,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.REMINDER_CANCELLED,
+        title="Напоминание отменено",
+        template="{actor} отменил напоминание #{entity_id}",
+        source=EventSource.PANEL,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.REMINDER_PAUSED,
+        title="Напоминание на паузе",
+        template="{actor} поставил напоминание #{entity_id} на паузу",
+        source=EventSource.PANEL,
+        chat_scoped=True,
+    ),
+    EventSpec(
+        type=EventType.REMINDER_RESUMED,
+        title="Напоминание возобновлено",
+        template="{actor} возобновил напоминание #{entity_id}",
+        source=EventSource.PANEL,
+        chat_scoped=True,
     ),
 )
 

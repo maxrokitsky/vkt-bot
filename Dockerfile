@@ -18,7 +18,7 @@ ENV UV_COMPILE_BYTECODE=1
 ENV UV_NO_SYNC=1
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends make nano \
+    && apt-get install -y --no-install-recommends make nano tzdata \
     && rm -rf /var/lib/apt/lists/*
 
 COPY . /app
